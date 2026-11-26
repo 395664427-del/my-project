@@ -1,0 +1,18 @@
+flowchart LR
+  classDef io fill:#f8fafc,stroke:#475569,color:#0f172a
+  classDef det fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef ag fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+  classDef gate fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95
+
+  IMG["GeoTIFF / COG"]:::io --> META["元数据<br/>尺寸·分辨率·CRS·仿射"]:::io
+  META --> OV["全局 overview"]:::det
+  OV --> TILES["重叠 tile 网格<br/>512-1024px · ~20% overlap"]:::det
+  TILES --> DET["批量检测 / 分割"]:::det
+  DET --> RANK["候选排序 top-k"]:::det
+  RANK --> VLM["候选 tile VLM<br/>明确问题 + schema"]:::ag
+  VLM --> GEO["坐标转换 + NMS/WBF"]:::gate
+  OV --> GEO
+  GEO --> OUT["目标列表<br/>父图/地理坐标/覆盖"]:::io
+  TILES --> COV["覆盖账本<br/>逐 tile"]:::gate
+  DET --> COV
+  OUT --> COV

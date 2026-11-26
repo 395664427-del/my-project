@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/memory-record.schema.json",
+  "title": "MemoryRecord（证据记忆的读模型）",
+  "description": "工作/情景/语义/负记忆的统一读模型。语义记忆必须指向证据；负记忆必须带覆盖与索引版本。",
+  "type": "object",
+  "required": [
+    "record_id",
+    "tenant_id",
+    "user_id",
+    "kind",
+    "scope",
+    "content",
+    "evidence_ids",
+    "method",
+    "version",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": {
+      "type": "string",
+      "pattern": "^mem_[A-Za-z0-9]+$"
+    },
+    "tenant_id": {"type": "string", "minLength": 1},
+    "user_id": {"type": "string", "minLength": 1},
+    "kind": {
+      "type": "string",
+      "enum": ["working", "episodic", "semantic", "negative"]
+    },
+    "scope": {
+      "type": "object",
+      "required": ["video_id"],
+      "additionalProperties": false,
+      "properties": {
+        "video_id": {"type": "string", "minLength": 1},
+        "task_id": {"type": "string"},
+        "time": {"$ref": "#/$defs/timeRange"}
+      }
+    },
+    "content": {
+      "type": "object",
+      "required": ["summary"],
+      "additionalProperties": false,
+      "properties": {
+        "summary": {"$ref": "#/$defs/localizedText"},
+        "label": {"type": "string"},
+        "attributes": {"type": "object", "additionalProperties": true}
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^obs_[A-Za-z0-9]+$"}
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    },
+    "method": {
+      "type": "object",
+      "required": ["capability_id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1}
+      }
+    },
+    "version": {"type": "string", "minLength": 1},
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {"kind": {"const": "negative"}}
+      },
+      "then": {"required": ["coverage"]}
+    },
+    {
+      "if": {
+        "required": ["kind"],
+        "properties": {"kind": {"enum": ["episodic", "semantic"]}}
+      },
+      "then": {
+        "properties": {"evidence_ids": {"minItems": 1}}
+      }
+    }
+  ],
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "timeRange": {
+      "type": "object",
+      "required": ["start_s", "end_s"],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "minimum": 0},
+        "alignment": {"type": "string", "enum": ["exact", "estimated", "unknown"]},
+        "error_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["scanned_ranges", "unscanned_ranges", "sampling", "index_version"],
+      "additionalProperties": false,
+      "properties": {
+        "scanned_ranges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/range"}
+        },
+        "unscanned_ranges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/range"}
+        },
+        "sampling": {
+          "type": "object",
+          "required": ["method"],
+          "additionalProperties": false,
+          "properties": {
+            "method": {"type": "string", "minLength": 1},
+            "fps": {"type": "number", "minimum": 0},
+            "max_frames": {"type": "integer", "minimum": 0}
+          }
+        },
+        "index_version": {"type": "string", "minLength": 1}
+      }
+    },
+    "range": {
+      "type": "object",
+      "required": ["start_s", "end_s", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "minimum": 0},
+        "mode": {"type": "string", "enum": ["fine", "index_only"]}
+      }
+    }
+  }
+}

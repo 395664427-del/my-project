@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Video Arts · 技能包工作流</title>
+<link rel="stylesheet" href="app/tokens.css?v=20261119c">
+<link rel="stylesheet" href="app/app.css?v=20261119c">
+<link rel="stylesheet" href="app/proto.css?v=20261124h">
+<link rel="stylesheet" href="app/harmony.css?v=20261124f">
+<link rel="stylesheet" href="app/translate.css?v=20261120b">
+<link rel="stylesheet" href="app/playbook.css?v=20261104l">
+</head>
+<body>
+<!-- 必须通过 HTTP 打开；file:// 会因 ES module CORS 失败。
+     python3 web/server.py 8010 → http://127.0.0.1:8010/web/playbook.html -->
+<div id="app"></div>
+<script type="module">
+  /* 030 设计页：技能包工作流（处理逻辑 / 工具 / 决策 / 数据集验证）。
+     有 /api/playbooks 时读真实 IR；失败才回退示例数据并显示徽章（不伪造已接后端）。
+     视觉沿用 023 流程画布与场景包工作台。 */
+  import { mount } from "./app/shell.js?v=20261124h";
+  import { view } from "./app/views/playbook.js?v=20261104l";
+  mount({ view, active: "packs.html" });
+</script>
+</body>
+</html>

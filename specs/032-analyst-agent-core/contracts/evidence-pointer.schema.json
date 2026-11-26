@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/evidence-pointer.schema.json",
+  "title": "EvidencePointer",
+  "description": "从结论回到观测与时间的可解析引用（FR-041）。指针签发后不可变；一个指针必须同时给出秒区间、观测标识、来源与帧号区间，缺任一项即不是证据（宪法 I：帧区间 + 测量值 + 原话三元组的最小可追溯单元）。A resolvable citation from a finding back to an observation and a time span (FR-041); immutable once issued.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["t_start", "t_end", "observation_id", "source", "frame_range"],
+  "properties": {
+    "t_start": {
+      "type": "number",
+      "minimum": 0,
+      "description": "证据区间起点，秒（对外只用秒；内部帧号见 frame_range，FR-058）"
+    },
+    "t_end": {
+      "type": "number",
+      "minimum": 0,
+      "description": "证据区间终点（半开区间），必须 > t_start；与 t_start 同一 time_base_version（FR-060）"
+    },
+    "observation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^obs_[A-Za-z0-9_-]+$",
+      "description": "产生该证据的观测标识；必须存在于 observations（不变量 I2：结论不得引用不存在的证据）"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "description": "证据来源（FR-041 的第三个必需成分）",
+      "properties": {
+        "kind": {
+          "enum": ["vision", "sensor", "measure", "ocr", "speech", "catalog", "retrieval", "artifact"],
+          "description": "来源类别。vision=视觉模型观察（映射既有 observations.source_type 的 clip/model）；sensor=免费信号（既有 sensor）；measure=平台唯一测量实现（FR-022）；ocr=读字；speech=语音检索；catalog=目录/镜头摘要（只证明“读过”，不证明“看过”）；retrieval=检索命中；artifact=产物文件（截图/标注视频）"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "来源内的稳定引用：模型调用 id、分段 id、测量任务 id、帧文件名或产物键"
+        }
+      }
+    },
+    "frame_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "description": "内部帧号区间（FR-058：内部记帧号）。start ≤ end；end 为闭区间末端",
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "time_base_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "时间基准版本（FR-059 以解码实测帧间隔建表）。跨版本指针不得互指；缺失即视为不可交叉比对（D4）"
+    },
+    "quote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lang"],
+      "description": "可选原话。引文是单语引用，不做机器翻译（平台文案才强制双语，FR-064）",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "lang": { "enum": ["zh", "en"] }
+      }
+    },
+    "label_zh": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "平台生成的中文标签（如“12:41.4–12:41.6 接触瞬间”）。与 label_en 必须成对出现"
+    },
+    "label_en": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "平台生成的英文标签；与 label_zh 成对（FR-064）"
+    },
+    "artifact_ids": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "可选：由该观测产出的产物标识（截图/裁剪视频/标注视频），用于报告渲染（FR-072）"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["label_zh"] },
+      "then": { "required": ["label_en"] },
+      "else": { "not": { "required": ["label_en"] } }
+    }
+  ]
+}

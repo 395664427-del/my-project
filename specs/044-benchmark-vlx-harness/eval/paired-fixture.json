@@ -1,0 +1,142 @@
+{
+  "schema_version": "044-benchmark-run@1",
+  "run_id": "bmk_fixture_similarity",
+  "dataset_id": "synthetic-demo",
+  "dataset_version": "fixture@1",
+  "protocol_mode": "non_independent_regression",
+  "case_refs": [
+    {
+      "case_id": "case_contact_demo",
+      "source_content_sha256": "3bff16fdae3369574cc49f10ad1b04566568b96b3d0832239d948a36612024bc",
+      "question_hash": "e50a9fd6f9bcb9ddfface42c21bcded46027962501d231817880164b04041eb2"
+    }
+  ],
+  "our_arm": {
+    "role": "our",
+    "model_profile_id": "our_fixture_profile",
+    "config_sha256": "d294b14902b8a326b539174c1109d09ac47169905ffd913d3d4e59a2eebbb7f9",
+    "provider_version": "our-fixture@1"
+  },
+  "external_arm": {
+    "role": "external",
+    "model_profile_id": "vlx-vr",
+    "config_sha256": "03006bef2aefb199ab98f6405808b14eac6a68a186959740ecabe16344edecf8",
+    "provider_version": "vlx-vr@fixture"
+  },
+  "scoring_version": "044-score-fixture@1",
+  "budget_ref": null,
+  "cost_approval_ref": null,
+  "attempts": [
+    {
+      "pair_id": "pair_contact_demo_1",
+      "case_id": "case_contact_demo",
+      "attempt_index": 1,
+      "source_content_sha256": "3bff16fdae3369574cc49f10ad1b04566568b96b3d0832239d948a36612024bc",
+      "question_hash": "e50a9fd6f9bcb9ddfface42c21bcded46027962501d231817880164b04041eb2",
+      "our_attempt_id": "our_attempt_demo_1",
+      "external_attempt_id": "vlx_attempt_demo_1",
+      "our_answer": {
+        "artifact_id": "answer_our_demo_1",
+        "attempt_id": "our_attempt_demo_1",
+        "side": "our",
+        "kind": "answer",
+        "text": "我们的回答：在 4.0–6.0 秒看到一次接触，需人工复核。",
+        "content_sha256": "d3a67469ae79ee9daf6c6997b2b5bd1a57fc311d8f088b030c1f8afc1410e0b4",
+        "structured_facets": {
+          "conclusion": "contact_suspected",
+          "entities": ["anonymous_object_a", "anonymous_object_b"],
+          "detection_count": 8,
+          "unique_tracklet_count": 2,
+          "candidate_entity_count": 2,
+          "state": "suspected",
+          "action_outcome": "undeterminable",
+          "time_windows": [{"start_s": 4.0, "end_s": 6.0, "alignment_ref": "fixture-source-timing@1"}]
+        },
+        "source_refs": ["fixture://frames/4-6", "fixture://measurement/contact"],
+        "provenance": {
+          "producer": "our-fixture",
+          "version": "our-fixture@1",
+          "config_sha256": "d294b14902b8a326b539174c1109d09ac47169905ffd913d3d4e59a2eebbb7f9",
+          "created_at": "2026-11-17T00:00:00Z"
+        },
+        "sanitization": {
+          "credentials_removed": true,
+          "signed_urls_removed": true,
+          "reasoning_text_removed": true
+        },
+        "supersedes": []
+      },
+      "external_answer": {
+        "artifact_id": "answer_vlx_demo_1",
+        "attempt_id": "vlx_attempt_demo_1",
+        "side": "external",
+        "kind": "answer",
+        "text": "VLX answer: contact is visible around 4–6 seconds and should be reviewed.",
+        "content_sha256": "6fa563ce559e43781aa21a0e6f1be7c5ec99cbd20efbb568d612f377a662196b",
+        "structured_facets": {
+          "conclusion": "contact_suspected",
+          "entities": ["anonymous_object_a", "anonymous_object_b"],
+          "detection_count": 8,
+          "unique_tracklet_count": 2,
+          "candidate_entity_count": 2,
+          "state": "suspected",
+          "action_outcome": "undeterminable",
+          "time_windows": [{"start_s": 4.0, "end_s": 6.0, "alignment_ref": "fixture-source-timing@1"}]
+        },
+        "source_refs": ["fixture://external/public-request"],
+        "provenance": {
+          "producer": "vlx-fixture",
+          "version": "vlx-vr@fixture",
+          "config_sha256": "03006bef2aefb199ab98f6405808b14eac6a68a186959740ecabe16344edecf8",
+          "created_at": "2026-11-17T00:00:01Z"
+        },
+        "sanitization": {
+          "credentials_removed": true,
+          "signed_urls_removed": true,
+          "reasoning_text_removed": true
+        },
+        "supersedes": []
+      },
+      "our_status": "completed",
+      "external_status": "completed",
+      "our_denominator_included": true,
+      "external_denominator_included": true,
+      "our_cost": {
+        "usage": {
+          "model_calls": 1,
+          "input_tokens": 100,
+          "output_tokens": 20,
+          "cpu_s": 0.1,
+          "wall_s": 1.0,
+          "decoded_frames": 4,
+          "storage_bytes": 1000
+        },
+        "unknown_dimensions": [],
+        "not_comparable_dimensions": [],
+        "media_decode_s": 0.1,
+        "attribution_status": "complete"
+      },
+      "external_cost": {
+        "usage": {
+          "model_calls": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "cpu_s": null,
+          "wall_s": 1.2,
+          "decoded_frames": null,
+          "storage_bytes": null
+        },
+        "unknown_dimensions": ["input_tokens", "output_tokens", "cpu_s", "decoded_frames", "storage_bytes", "media_decode_s"],
+        "not_comparable_dimensions": ["provider_internal_tools", "provider_media_processing"],
+        "media_decode_s": null,
+        "attribution_status": "partial"
+      },
+      "our_failure": null,
+      "external_failure": null
+    }
+  ],
+  "status": "completed",
+  "created_at": "2026-11-17T00:00:00Z",
+  "started_at": "2026-11-17T00:00:00Z",
+  "ended_at": "2026-11-17T00:00:02Z"
+}

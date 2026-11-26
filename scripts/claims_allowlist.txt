@@ -1,0 +1,14 @@
+# 033 T089 发布文案门禁豁免清单
+# 只豁免“历史研究笔记/设计稿”里的引用或约束语境；对外发布文案（README/docs/upgrade-v2 的发布段落）
+# 不在豁免范围。新增豁免必须写理由并指向具体行/子串，不允许整类目录豁免。
+#
+# 以下文件是研究/设计过程稿，不是发布主张；其中的“更快/更准”是引用或限制说明。
+docs/agentic-video-platform/video-agent-superpod-design.md
+docs/agentic-video-platform/video-agent-superpod.md
+docs/general-video-agent/00-research-gap-roadmap.md
+docs/general-video-agent/01-decision-round2.md
+docs/general-video-agent/06-review-of-synthesis-report.md
+docs/general-video-agent/PKU-RESEARCH-BRIEF-2026-11-02.html
+docs/general-video-agent/PKU-RESEARCH-BRIEF-2026-11-02.md
+docs/upgrade-v2/AGENT-V2-BLUEPRINT.md
+docs/upgrade-v2/OSS-BENCHMARK-ANALYSIS.md

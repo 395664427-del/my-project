@@ -1,0 +1,241 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>预算化证据获取 · 研究底稿 2026-11-02</title><style>@page{size:A4;margin:18mm 16mm}
+:root{--ink:#1c1f26;--line:#d9dde5;--accent:#7a2e2e}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font-family:"Noto Serif SC","Songti SC","PingFang SC",serif;font-size:10.5pt;line-height:1.65;background:#fff}
+main{max-width:178mm;margin:0 auto}h1{font-size:20pt;line-height:1.3;margin:0 0 4px;font-family:Georgia,"Noto Sans SC","PingFang SC",sans-serif}
+h2{font-size:14pt;margin:18px 0 8px;padding-left:7px;border-left:3px solid var(--accent);font-family:"Noto Sans SC","PingFang SC",sans-serif;page-break-after:avoid}
+h3{font-size:11.5pt;margin:13px 0 5px;font-family:"Noto Sans SC","PingFang SC",sans-serif}p,li{orphans:2;widows:2}
+a{color:#7a2e2e;text-decoration:none}blockquote{margin:8px 0;padding:8px 12px;background:#f7f8fa;border-left:3px solid #cbd2dc;color:#444}
+table{width:100%;border-collapse:collapse;margin:8px 0 12px;font-size:9pt;page-break-inside:avoid}th,td{border:1px solid var(--line);padding:4px 6px;vertical-align:top;text-align:left}
+th{background:#f1f3f6;font-family:"Noto Sans SC","PingFang SC",sans-serif}code{font-family:"JetBrains Mono","SFMono-Regular",monospace;font-size:8.5pt;background:#f3f4f6;padding:1px 3px}
+pre{background:#f3f4f6;padding:8px;border-radius:4px;white-space:pre-wrap;font-size:8.5pt}pre code{background:none;padding:0}
+hr{border:none;border-top:1px solid var(--line);margin:14px 0}h2+p,h3+p{margin-top:2px}</style></head><body><main><h1 id="_1">开放世界视频异常分析中的预算化证据获取</h1>
+<h3 id="budgeted-evidence-acquisition-for-open-world-video-anomaly-analysis">Budgeted Evidence Acquisition for Open-World Video Anomaly Analysis</h3>
+<p><strong>学术研讨底稿 · 2026-11-02 · Panoptes / 九问百目</strong></p>
+<blockquote>
+<p>这是一份<strong>研究议程</strong>，不是产品说明，也不是已完成论文。
+目的：把“视频异常分析”从“单次 VLM 问答”重述为一个可形式化、可证伪的问题，并说明我们已有的
+工程 testbed 能支持哪些实验、不能支持哪些结论。
+配套幻灯片：<code>PKU-RESEARCH-2026-11-02.pptx</code>；系统架构另见浅色架构图。</p>
+</blockquote>
+<hr />
+<h2 id="_2">摘要</h2>
+<p>现有视频异常分析大致分为两条线：一条是闭集异常检测，输出 anomaly score 与时间定位；另一条是
+长视频视觉语言模型/Agent，输出自然语言答案。前者假设异常分类固定、标注充足；后者假设答案可以由
+模型语义直接给出。两者都很少把<strong>“在预算内去哪里找证据、何时停、如何证明”</strong>作为一等对象。</p>
+<p>我们提出一个不同的抽象：把开放查询下的视频分析写成<strong>预算约束下的部分可观测序贯决策</strong>
+（budgeted partially observable evidence acquisition）。系统在工具集（粗看、放大、密集帧、检测、
+测量、OCR、记忆检索）上选择动作，维护证据与覆盖，输出分级结论（confirmed / suspected / absent /
+unknown）以及时间区间、证据集和未看范围。核心假设是：<strong>确定性测量与开放语义分离</strong>，并用有界
+Agent 循环组织证据，能在固定预算下提高事件级可靠性与可审计性。</p>
+<p>我们有一个可运行的工程 testbed（真实网关、P0–P6 管线、18 个只读工具、run/step/trace、23 例窗口
+GT、8 段视频），但<strong>没有独立事件级 GT</strong>，因此本文只报告 pilot 现象，不报告准确率。本文的重点是
+研究问题、假设、评测协议、有效性威胁，以及与北大老师讨论的合作切入点。</p>
+<hr />
+<h2 id="1">1. 背景与动机</h2>
+<h3 id="11">1.1 三个不可回避的事实</h3>
+<p><strong>（1）开放世界。</strong> “异常”不是固定类别：同一段路口的“停车”可能是等红灯，也可能是事故后的滞留；
+铁路上的“人”可能是巡检员、乘客或入侵者。闭集分类器（UCF-Crime、XD-Violence 等）可以给出
+anomaly score，但无法回答用户临时提出的开放问题，也无法给出可复核的证据。</p>
+<p><strong>（2）部分可观测。</strong> 关键事件往往只占几秒；单次 VLM 看几帧，没有“倒回去逐帧/放大”的动作；
+均匀抽帧在长视频上必漏。人类值班员的优势不是“看得多”，而是<strong>知道什么时候该凑近看</strong>。</p>
+<p><strong>（3）成本与可验证性。</strong> 7×24 流、上百路摄像头，token/延迟有硬预算；结论必须能被人复核：
+看了哪一段、测了什么、模型原话是什么、哪些时段没看。否则“没看到”会被误读成“没有”。</p>
+<h3 id="12">1.2 一个更准确的抽象</h3>
+<blockquote>
+<p>不是“模型能不能看懂一帧”，而是：<strong>在预算内，去哪里找证据、何时停、如何证明。</strong></p>
+</blockquote>
+<p>这个抽象把“回答”变成“证据获取 + 校准 + 覆盖声明”，也把评测从答案准确率扩展到搜索轨迹与成本。</p>
+<hr />
+<h2 id="2">2. 相关工作与缺口</h2>
+<table>
+<thead>
+<tr>
+<th>研究线</th>
+<th>代表工作/数据</th>
+<th>优化什么</th>
+<th>假设</th>
+<th>缺什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>闭集视频异常检测</td>
+<td>UCF-Crime (Sultani et al., CVPR'18)、XD-Violence (Wu et al., ECCV'20)、ShanghaiTech、Avenue</td>
+<td>anomaly score / 时间定位</td>
+<td>异常分类固定、标注充足</td>
+<td>开放查询、证据、预算</td>
+</tr>
+<tr>
+<td>长视频 VLM / Agent</td>
+<td>Video-MME (Fu et al., 2024)、LongVideoBench (Wu et al., NeurIPS'24)、VideoAgent (Wang et al., ECCV'24)</td>
+<td>QA 准确率 / 长上下文</td>
+<td>答案可由语义直接给出</td>
+<td>物理测量、覆盖、校准、成本</td>
+</tr>
+<tr>
+<td>主动感知/序贯决策</td>
+<td>Bajcsy, Active Perception (1988)；Howard, Information Value Theory (1966)</td>
+<td>下一步看哪里</td>
+<td>多在机器人/合成环境</td>
+<td>开放世界异常语义、可复核证据、真实长视频</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Gap：</strong> 缺少一个把“证据获取”作为一等对象的评测框架——预算 B、覆盖 cov、校准、事件级时空定位、
+搜索轨迹，同时被度量。我们不主张“新基础模型”，主张一个新的 problem setting + 可复现 testbed +
+评测协议。</p>
+<hr />
+<h2 id="3">3. 问题形式化</h2>
+<h3 id="31">3.1 记号</h3>
+<ul>
+<li>视频 V = {f_t}, t = 1..T；开放查询 q；</li>
+<li>潜在事件 e = (type, [s, e], participants, relation) 或 ∅；</li>
+<li>工具动作 a ∈ A：scan / zoom / dense_frames / detect / measure / OCR / retrieve；</li>
+<li>动作窗口 w；观测 o = (m, s, c)：测量 m、语义 s、覆盖 c；</li>
+<li>策略 π；预算 B = (N_tool, N_frame, C_token, L_time)；</li>
+<li>输出 y ∈ {confirmed, suspected, absent, unknown}、时间区间 [s, e]、
+  证据集 E、覆盖声明 cov。</li>
+</ul>
+<h3 id="32">3.2 形式化</h3>
+<p>把它写成 POMDP ⟨S, A, O, T, Z, R, γ⟩：状态包含事件、场景与已有证据；belief b(s)；
+动作的 <strong>value of information</strong> 决定下一步看哪里；当 VOI 低于成本时停止。</p>
+<pre><code>max_π  E[ U(y, e, E) − λ · cost(π) ]
+s.t.   cost(π) ≤ B,  calibration ≤ ε,  cov 满足声明
+</code></pre>
+<p>U 可分解为：事件级 F1 / 时间 IoU / 证据可审计性 / 覆盖惩罚。</p>
+<h3 id="33">3.3 一个诚实的限定</h3>
+<p>当前系统不是 POMDP 求解器，而是它的一个 <strong>heuristic instantiation</strong>。形式化的价值在于把
+“看哪里/何时停”变成可比较、可证伪的对象；不是声称已经解了 POMDP。</p>
+<hr />
+<h2 id="4">4. 核心假设</h2>
+<p><strong>H1（分离假设）</strong>：在固定预算下，measurement-first + 有界证据获取，相比“均匀抽帧 + 单次 VLM”，
+能提高事件级 F1 与证据可审计性，而不增加总成本。</p>
+<p>这个假设允许竞争性解释：提升可能只来自更多帧。必须做<strong>等帧数/等 token</strong>消融，否则不成立。</p>
+<p><strong>H2（策略假设）</strong>：场景条件化的粗看→精看策略，在同等预算下优于固定均匀采样。
+<strong>H3（校准假设）</strong>：测量与 VLM 冲突时，校准融合比任一单信号 ECE 更低、风险-覆盖更优。
+<strong>H4（停止假设）</strong>：VOI/序贯停止比固定轮次更优。
+<strong>H5（代理假设）</strong>：窗口级 GT 能预测事件级表现；若不能，评测本身需要重做。</p>
+<hr />
+<h2 id="5">5. 研究问题</h2>
+<ul>
+<li><strong>RQ1 形式化</strong>：预算化证据获取能否比“单次问答/均匀采样”更好地刻画开放视频分析？</li>
+<li><strong>RQ2 策略</strong>：场景条件化的粗看→精看，能否在同等预算下提高 window recall？</li>
+<li><strong>RQ3 冲突</strong>：测量与 VLM 冲突时，如何校准融合，减少“自信地看错”？</li>
+<li><strong>RQ4 停止</strong>：证据充分性/停止条件能否用序贯检验或 VOI 形式化？</li>
+<li><strong>RQ5 评测</strong>：如何评测搜索轨迹、覆盖与校准，而不只是最终答案？</li>
+<li><strong>RQ6 泛化</strong>：策略与校准能否跨场景（道路/铁路/室内）与跨数据集迁移？</li>
+</ul>
+<p>每个 RQ 都对应一个可操作实验；不是“再训一个更大的模型”。</p>
+<hr />
+<h2 id="6-testbed-pilot">6. 工程 testbed 与 pilot 现象</h2>
+<h3 id="61-testbed">6.1 testbed 有什么</h3>
+<ul>
+<li>真实网关、P0–P6 管线、A2/A3、18 个只读工具（scan/zoom/dense/detect/measure/OCR 等）；</li>
+<li>run/step/trace、计划 vs 实际、预算/降级、覆盖声明；</li>
+<li>23 例窗口 GT、8 段视频、开放问题轨迹；</li>
+<li>单段 42.58s 路口：8m27s、3 事件（2 confirmed / 1 suspected）、14k 字报告。</li>
+</ul>
+<h3 id="62-pilot">6.2 三个 pilot 现象</h3>
+<ol>
+<li><strong>窗口可被找到</strong>：23 例窗口 GT，首轮 22/23 命中；唯一失败是网关抖动。但 gold 来自报告回填，
+   只能当 pilot。</li>
+<li><strong>测量与语义冲突</strong>：VLM 说“看不到接触”，L4 说 gap 0、接触 4.33s；报告只能并列 + 人工复核。
+   → RQ3 校准融合。</li>
+<li><strong>开放问题可自主探索</strong>：“到底有没有事故”不提供秒数；agent 自己 scan/dense，46–52s，
+   给出“疑似 + 未看时段”。→ RQ2/RQ4 策略与停止。</li>
+</ol>
+<h3 id="63">6.3 不能说什么</h3>
+<ul>
+<li>不能把 22/23 说成准确率/召回率；</li>
+<li>不能把 8m27s 说成在线首警延迟；</li>
+<li>不能把 46–52s 说成实时；</li>
+<li>不能把 23 例说成独立人工事件 GT。</li>
+</ul>
+<hr />
+<h2 id="7">7. 评测设计</h2>
+<h3 id="71">7.1 数据与标注</h3>
+<ul>
+<li><strong>公共集</strong>：UCF-Crime、XD-Violence、ShanghaiTech、Avenue；用于封闭集对照与迁移。</li>
+<li><strong>自建集</strong>：30–60 段，按场景（道路/铁路/室内）× 事件类型 × 硬负样本分层；含夜间/雨雾。</li>
+<li><strong>标注</strong>：事件类型、时间边界（帧/秒）、参与者、关系、证据充分性；2 人独立 + 仲裁。</li>
+<li>先测 <strong>IAA</strong>（时间 IoU / 事件一致性），再谈模型指标。</li>
+</ul>
+<p>关键不是“有没有事故”，而是：事件边界到哪一帧？多因一果/险情怎么标？证据不足时允许 unknown 吗？
+两个标注员不一致如何仲裁？</p>
+<h3 id="72">7.2 指标</h3>
+<ul>
+<li>事件级 P/R/F1 @ tIoU 0.1/0.3/0.5；</li>
+<li>window recall@k；coverage / abstention；</li>
+<li>answer accuracy；ECE / risk-coverage；</li>
+<li>cost：token / calls / latency；human audit time。</li>
+</ul>
+<h3 id="73">7.3 基线与消融</h3>
+<ul>
+<li>基线：uniform sampling + VLM；one-shot VLM；retrieval + VLM；heuristic two-speed；ours；
+  oracle window（上界）。</li>
+<li>消融：去掉 measurement / scene / memory；去掉 coverage 约束；固定 3 轮 vs VOI 停止；
+  等帧数/等 token 控制。</li>
+</ul>
+<p><strong>关键控制</strong>：任何“提升”必须在等帧数/等 token 下比较；否则只是看得更多。</p>
+<h3 id="74">7.4 统计</h3>
+<p>先做功效分析（区分 80% vs 90% 需要多少段）；配对 bootstrap 95% CI；按视频分层，不按片段独立；
+预注册主指标；报告所有负结果；多模型版本重复测 prompt/版本漂移。</p>
+<hr />
+<h2 id="8">8. 有效性威胁</h2>
+<ol>
+<li><strong>标注主观性</strong>：事件边界与“险情”定义不一致；</li>
+<li><strong>数据泄漏</strong>：同一视频跨 split；</li>
+<li><strong>VLM 版本漂移 / prompt 敏感</strong>；</li>
+<li><strong>成本测量口径不一致</strong>；</li>
+<li><strong>小样本 + 多指标</strong> → 假阳性。</li>
+</ol>
+<p>如果只能做一件事：<strong>先建立独立事件 GT 与 IAA</strong>，否则后面所有数字都不可解释。</p>
+<hr />
+<h2 id="9">9. 合作切入点与开放问题</h2>
+<h3 id="91">9.1 三个方向</h3>
+<ul>
+<li><strong>A · Benchmark / 标注协议</strong>：30–60 段，事件边界、硬负样本、证据充分性、IAA。</li>
+<li><strong>B · 预算化搜索策略</strong>：POMDP / VOI / 序贯停止；与启发式、学习策略比较。</li>
+<li><strong>C · 测量-语义校准</strong>：冲突检测、概率融合、conformal / 风险-覆盖。</li>
+</ul>
+<h3 id="92">9.2 想请教授拍板</h3>
+<ol>
+<li>这个 problem setting 是否成立？还是只是工程包装？</li>
+<li>投哪个社区：CV / NLP / HCI / 系统？</li>
+<li>金标准应该是事件、证据还是决策？</li>
+<li>搜索策略能否独立于最终答案评测？有没有公认 benchmark？</li>
+<li>测量-语义冲突，应该用概率融合、证据理论，还是风险-覆盖？</li>
+<li>能否共建 30–60 段交通/校园/铁路 benchmark？</li>
+</ol>
+<p>目标：把“工程集成”变成可证伪的研究问题；先做 A，B/C 并行小规模。</p>
+<hr />
+<h2 id="10">10. 结论</h2>
+<p>我们不主张一个新的视频基础模型。我们主张：</p>
+<ol>
+<li><strong>问题重述</strong>：开放视频分析 = 预算化证据获取，而不是单次问答；</li>
+<li><strong>方法分工</strong>：判别式测量 + 通用语义 + 有界 Agent；</li>
+<li><strong>评测转向</strong>：从答案准确率转向事件级定位、覆盖、校准、成本与搜索轨迹；</li>
+<li><strong>可证伪</strong>：先写清楚什么结果会推翻我们，再谈系统。</li>
+</ol>
+<p>现有工程 testbed 足以支持 pilot 与实验平台，但<strong>不足以支持准确率结论</strong>。这正是希望与北大合作的地方：
+一起把 GT、评测协议与统计设计做扎实。</p>
+<hr />
+<h2 id="selected">参考文献（selected）</h2>
+<ol>
+<li>Sultani, Chen, Shah. Real-world Anomaly Detection in Surveillance Videos. CVPR 2018.</li>
+<li>Wu et al. Not only the Whole Video: A Benchmark for Violence Detection. ECCV 2020.</li>
+<li>Luo et al. A Revisit of Sparse Coding Based Anomaly Detection in Stacked RNN. ICCV 2017.</li>
+<li>Mahadevan et al. Anomaly Detection in Crowded Scenes. CVPR 2010.</li>
+<li>Fu et al. Video-MME: A Comprehensive Evaluation Benchmark for Multi-modal LLMs in Video Analysis. 2024.</li>
+<li>Wu et al. LongVideoBench: Long-context Interleaved Video-Language Understanding. NeurIPS 2024.</li>
+<li>Wang et al. VideoAgent: Long-form Video Understanding with LLM as Agent. ECCV 2024.</li>
+<li>Bajcsy. Active Perception. Proceedings of the IEEE, 1988.</li>
+<li>Howard. Information Value Theory. IEEE Trans. SSC, 1966.</li>
+<li>Guo et al. On Calibration of Modern Neural Networks. ICML 2017.</li>
+<li>Li et al. Evaluating Object Hallucination in Large Vision-Language Models. EMNLP 2023.</li>
+<li>Angelopoulos, Bates. A Gentle Introduction to Conformal Prediction. 2021.</li>
+</ol>
+<blockquote>
+<p>注：以上为与论证直接相关的 selected references；正式论文需补全 VAD / video-agent / calibration
+三条线的系统综述。部分年份/ venue 以正式出版为准。</p>
+</blockquote></main></body></html>

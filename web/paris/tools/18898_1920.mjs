@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1920,height:1080}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error')||m.text().includes('Content Security'))errs.push(m.text().slice(0,160));});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(11000);
+console.log(JSON.stringify(await page.evaluate(()=>({using:window.__PARIS__.scene?.getStats?.().usingGlb,size:window.__glbSize,dpr:window.__PARIS__.scene?.renderer?.getPixelRatio?.(),overlays:[...document.querySelectorAll('.cam-ov')].filter(n=>!n.classList.contains('is-hidden')).length,errs:window.__PARIS__.getState().errors})),null,1));
+console.log('ERR',errs.slice(0,5));
+await page.screenshot({path:'/tmp/18898_1920.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

@@ -1,0 +1,250 @@
+{
+  "task_id": "T-20261110-02",
+  "case": "road",
+  "expect": "T-road：粗看全片 + 峰值精看；回答疑似/时刻/未看区间；不走关键词另一套引擎",
+  "video_ids": [
+    "v_e1e5e5eb40c13eca"
+  ],
+  "question": "到底有没有碰",
+  "duration_ms": 41657.4,
+  "status": "answered",
+  "ladder": {
+    "level": "A2",
+    "reason": {
+      "zh": "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
+      "en": "Video attached: the same Video Agent Loop (coarse → locate → fine), not an engine switch by question type"
+    },
+    "estimated_calls": 4,
+    "estimated_cost_usd": 0.03,
+    "estimated_duration_s": 120.0,
+    "watched_frames": 24
+  },
+  "routing": {
+    "schema_version": "routing@1",
+    "requested": "auto",
+    "policy": "auto",
+    "level": "A2",
+    "executed": "agent_loop",
+    "reason_code": "agent_loop",
+    "reason": {
+      "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+      "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+    },
+    "signals": {
+      "intent": "clarify",
+      "question_type": "",
+      "video_count": 1,
+      "has_index": true,
+      "prompt_requests_depth": false,
+      "vision_available": true
+    }
+  },
+  "run_id": "run_858f95665a7c0c65",
+  "answer_zh": "看了 5 个窗口，结论是：**在我细看过的区间里，没有看到接触**；但整片还没有做到逐帧覆盖，不能替全片下定论。\n\n- 全片运动曲线（0–42.6s，23 个采样点）：峰值 24.7% 出现在 23.29s，另外 28.7s、30.5s 也偏高。这些峰值与画面里车辆驶入驶出画面时的整体运动一致，并非撞击瞬间。\n- 21.0–25.9s（8fps，12 帧）：绿白出租车、白色 SUV、中间白色面包车各走各的车道，间距保持，无接触、无刮擦、无倒地。\n- 27.5–31.3s（4fps，12 帧）：左侧路沿有行人和非机动车，离行驶车辆较远，车辆没有急停。\n- 38.0–41.8s（4fps，12 帧）：白色 MPV 与路边停放的银色车、深灰色车位置稳定，无接触。\n- 0–42.6s 粗扫（约 1.3fps，48 帧）：只看到一名行人 0–5.3s 从右往左走过并离开画面，路边车辆静止，未见碰撞。\n\n还看不清的地方（这些区间不能写成“没有”）：\n- 0–21.0s：只做了约 1.3fps 的粗扫，秒级以下的瞬间接触可能漏掉。\n- 26.0–27.5s、31.5–38.0s、42.0–42.6s：同样只有粗扫，未细看。\n\n本轮取证预算（5 次调用 / 60 帧）已用完。如果要真正把“有没有碰”确认下来，建议让界面提交一次带道路场景包的完整分析任务，由全流程报告给出事件级判断（候选事件不等于已确认事故）；需要的话我也可以先看这个视频已有的候选事件和报告。\n\n【覆盖声明】已细看 13.0s、测量 0.0s、抽样 29.6s、仅运动索引 0.0s，未知 0.0s（全片 42.6s）。\n未看/未细看区间：0.0–21.0s、26.0–27.5s、31.5–38.0s、42.0–42.6s；这些区间不能当作“没有”。",
+  "answer_limitations": [
+    "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+    "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+    "未看/取证失败区间：0.0–21.0s、26.0–27.5s、31.5–38.0s、42.0–42.6s；这些区间不能当作“没有”。"
+  ],
+  "tool_trace": [
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 669.3,
+      "ok": true,
+      "summary": "motion_map 0.0-42.6s 0 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3776.8,
+      "ok": true,
+      "summary": "dense_frames 21.0-26.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 7855.5,
+      "ok": true,
+      "summary": "scan 0.0-42.6s 24 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4702.3,
+      "ok": true,
+      "summary": "dense_frames 27.5-31.5s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3376.1,
+      "ok": true,
+      "summary": "dense_frames 38.0-42.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    }
+  ],
+  "tools": [
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window"
+  ],
+  "coverage": {
+    "duration_s": 42.583333,
+    "accounted_s": 42.583,
+    "inspected": [
+      {
+        "t_start": 21.0,
+        "t_end": 26.0,
+        "precision": "fine",
+        "fps": 8.0
+      },
+      {
+        "t_start": 27.5,
+        "t_end": 31.5,
+        "precision": "fine"
+      },
+      {
+        "t_start": 38.0,
+        "t_end": 42.0,
+        "precision": "fine"
+      }
+    ],
+    "measured": [],
+    "sampled": [
+      {
+        "t_start": 0.0,
+        "t_end": 21.0,
+        "density": {
+          "count": 24,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 26.0,
+        "t_end": 27.5,
+        "density": {
+          "count": 24,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 31.5,
+        "t_end": 38.0,
+        "density": {
+          "count": 24,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      },
+      {
+        "t_start": 42.0,
+        "t_end": 42.583,
+        "density": {
+          "count": 24,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      }
+    ],
+    "indexed": [],
+    "unknown": [
+      {
+        "t_start": 42.583,
+        "t_end": 42.583333
+      }
+    ],
+    "failed": [],
+    "failed_history": []
+  },
+  "coverage_partition_s": {
+    "duration_s": 42.583,
+    "accounted_s": 42.583,
+    "ratio": 0.999992,
+    "partition_s": {
+      "inspected": 13.0,
+      "measured": 0,
+      "sampled": 29.583,
+      "indexed": 0,
+      "failed": 0,
+      "unknown": 0.0
+    },
+    "statement": "覆盖 100%：细看 13.0s，测量 0.0s，抽样 29.6s（96 帧 / 29.6s / 3.25fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+  },
+  "unseen": [
+    {
+      "t_start": 0.0,
+      "t_end": 21.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 26.0,
+      "t_end": 27.5,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 31.5,
+      "t_end": 38.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 42.0,
+      "t_end": 42.583,
+      "kind": "not_fine"
+    }
+  ],
+  "not_fine": [
+    {
+      "t_start": 0.0,
+      "t_end": 21.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 26.0,
+      "t_end": 27.5,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 31.5,
+      "t_end": 38.0,
+      "kind": "not_fine"
+    },
+    {
+      "t_start": 42.0,
+      "t_end": 42.583,
+      "kind": "not_fine"
+    }
+  ],
+  "evidence_budget": {
+    "duration_s": 42.583,
+    "tier": "standard",
+    "calls": 5,
+    "frames_per_call": 12,
+    "frames": 60,
+    "floor_calls": 4,
+    "per_minute": 6.0,
+    "cap": 24,
+    "raw_calls": 4.258,
+    "scans_after_map": 4,
+    "motion_map_covered": true,
+    "source": "duration_ratio+tier"
+  },
+  "degradations": [],
+  "checks": {
+    "agent_loop": true,
+    "has_motion_map": true,
+    "has_coarse_scan": true,
+    "has_locate_or_fine": true,
+    "lists_unseen": true,
+    "no_traffic_report": true,
+    "not_identity": true
+  }
+}

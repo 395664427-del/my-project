@@ -1,0 +1,620 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/004/search-response.schema.json",
+  "title": "Panoptes Cross-Modal Search Response v1",
+  "description": "Response contract for POST /api/v1/search. Implemented semantic encoder is SigLIP 2 base 224 (text/image/frame share one 768-d space); clip_cosine_v1 means a visual cosine, rrf_fused_v2 means lexical+visual fusion, lexical_v1 is the honest degraded mode (keyword-only, not semantic similarity); lexical_label_v1 is an exact library scene-label match (e.g. 火车站) that is fused with visual hits.",
+  "type": "object",
+  "required": [
+    "query_id",
+    "hits",
+    "spaces",
+    "degraded",
+    "freshness",
+    "next_cursor"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "lang": {
+      "type": "string",
+      "enum": [
+        "zh",
+        "en"
+      ]
+    },
+    "query_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "hits": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/hit"
+      }
+    },
+    "groups": {
+      "type": "array",
+      "description": "Video-level aggregation of clip hits; a group is a navigation aid, not evidence by itself.",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "spaces": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/space_status"
+      }
+    },
+    "layers": {
+      "type": "array",
+      "description": "Only for modality=video.",
+      "items": {
+        "$ref": "#/$defs/layer"
+      }
+    },
+    "query_truncation": {
+      "$ref": "#/$defs/query_truncation"
+    },
+    "degraded": {
+      "type": "boolean"
+    },
+    "freshness": {
+      "$ref": "#/$defs/freshness"
+    },
+    "no_hit_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        null,
+        "no_match",
+        "all_below_threshold",
+        "filters_excluded_all"
+      ]
+    },
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxItems": 5
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 512
+    }
+  },
+  "$defs": {
+    "bilingual": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      }
+    },
+    "hit": {
+      "type": "object",
+      "required": [
+        "record_id",
+        "content_type",
+        "score",
+        "score_kind",
+        "score_scope",
+        "band",
+        "basis",
+        "space_scores",
+        "title",
+        "attributes",
+        "degraded",
+        "actions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "content_type": {
+          "type": "string",
+          "enum": [
+            "frame",
+            "clip",
+            "event",
+            "report_chunk",
+            "summary",
+            "track",
+            "image",
+            "video",
+            "audio_chunk"
+          ]
+        },
+        "video_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "event_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "report_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "t_start": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "t_end": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "thumb_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        },
+        "title": {
+          "$ref": "#/$defs/bilingual"
+        },
+        "snippet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bilingual"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "score_kind": {
+          "type": "string",
+          "enum": [
+            "omni_cosine_v1",
+            "clip_cosine_v1",
+            "rrf_fused_v2",
+            "lexical_label_v1",
+            "lexical_v1"
+          ]
+        },
+        "score_scope": {
+          "const": "within_query"
+        },
+        "band": {
+          "type": "string",
+          "enum": [
+            "strong",
+            "weak",
+            "below_threshold"
+          ]
+        },
+        "basis": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "omni",
+              "lexical",
+              "attribute",
+              "legacy_text",
+              "legacy_visual"
+            ]
+          }
+        },
+        "space_scores": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "memory_penalty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/memory_penalty"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "merged_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "merged_windows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": [
+        "video_id",
+        "name",
+        "score",
+        "score_kind",
+        "best_t_start",
+        "best_t_end",
+        "hit_count",
+        "library"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "video_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "$ref": "#/$defs/bilingual"
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "thumb_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 2048
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "score_kind": {
+          "type": "string",
+          "enum": [
+            "clip_cosine_v1",
+            "rrf_fused_v2"
+          ]
+        },
+        "best_t_start": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "best_t_end": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "hit_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "library": {
+          "type": "boolean"
+        }
+      }
+    },
+    "space_status": {
+      "type": "object",
+      "required": [
+        "space",
+        "status",
+        "took_ms",
+        "candidates"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "space": {
+          "type": "string",
+          "enum": [
+            "omni",
+            "lexical",
+            "attribute",
+            "memory",
+            "legacy_text",
+            "legacy_visual"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "degraded",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "took_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidates": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "required": [
+        "layer",
+        "status",
+        "hits"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "type": "string",
+          "enum": [
+            "frames",
+            "native_video",
+            "event"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "degraded",
+            "unavailable",
+            "skipped"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "hits": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "query_truncation": {
+      "type": "object",
+      "required": [
+        "duration_s",
+        "decoded_frames",
+        "sampled_frames",
+        "strategy",
+        "truncated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "decoded_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sampled_frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "scene_change+uniform",
+            "uniform",
+            "scene_change"
+          ]
+        },
+        "frame_batch_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 114
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/bilingual"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "freshness": {
+      "type": "object",
+      "required": [
+        "indexed_at",
+        "lag_s",
+        "pending_count",
+        "generation",
+        "rebuilding"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "indexed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lag_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pending_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rebuilding": {
+          "type": "boolean"
+        }
+      }
+    },
+    "memory_penalty": {
+      "type": "object",
+      "required": [
+        "memory_id",
+        "similarity",
+        "reason",
+        "rank_penalty",
+        "does_not_hide"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "memory_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "similarity": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "reason": {
+          "$ref": "#/$defs/bilingual"
+        },
+        "rank_penalty": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "does_not_hide": {
+          "const": true
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": [
+        "type",
+        "target"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "seek",
+            "create_task"
+          ]
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "video_id"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "video_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "t_start": {
+              "type": "number",
+              "minimum": 0
+            },
+            "t_end": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}

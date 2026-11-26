@@ -1,0 +1,49 @@
+{
+  "status": "measured_local",
+  "iterations": 8,
+  "paths": {
+    "a0_chat": {
+      "n": 8,
+      "p50_ms": 6.51,
+      "p95_ms": 7.138
+    },
+    "a3_plan_preview": {
+      "n": 8,
+      "p50_ms": 1.11,
+      "p95_ms": 3.648
+    },
+    "capability_list": {
+      "n": 8,
+      "p50_ms": 0.1,
+      "p95_ms": 0.214
+    },
+    "event_v4_roundtrip_10": {
+      "n": 5,
+      "p50_ms": 0.16,
+      "p95_ms": 0.39
+    }
+  },
+  "cost": {
+    "model_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "amount_usd": 0.0
+  },
+  "model_paths": {
+    "status": "not_measured",
+    "reason": {
+      "zh": "A2 视觉调用与 A3 真实分析需要模型网关凭证；本机基线不发起计费调用。",
+      "en": "A2 vision and real A3 need gateway credentials; this local baseline makes no billable calls."
+    }
+  },
+  "targets": {
+    "A0_p95_s": 10,
+    "A1_p95_s": 10,
+    "A2_p95_s": 30,
+    "A3_plan_preview_p95_s": 5
+  },
+  "target_check": {
+    "A0": true,
+    "A3_plan_preview": true
+  }
+}

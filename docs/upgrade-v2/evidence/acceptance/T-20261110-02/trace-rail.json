@@ -1,0 +1,173 @@
+{
+  "task_id": "T-20261110-02",
+  "case": "rail",
+  "expect": "T-rail：默认 agent_loop；粗看→定位→精看；列未看区间；不澄清、不误跑 traffic 报告",
+  "video_ids": [
+    "v_12b77175b49fe537"
+  ],
+  "question": "有没有人上轨",
+  "duration_ms": 28352.2,
+  "status": "answered",
+  "ladder": {
+    "level": "A2",
+    "reason": {
+      "zh": "有视频：默认同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎",
+      "en": "Video attached: the same Video Agent Loop (coarse → locate → fine), not an engine switch by question type"
+    },
+    "estimated_calls": 4,
+    "estimated_cost_usd": 0.03,
+    "estimated_duration_s": 120.0,
+    "watched_frames": 24
+  },
+  "routing": {
+    "schema_version": "routing@1",
+    "requested": "auto",
+    "policy": "auto",
+    "level": "A2",
+    "executed": "agent_loop",
+    "reason_code": "agent_loop",
+    "reason": {
+      "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+      "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+    },
+    "signals": {
+      "intent": "observe",
+      "question_type": "T6",
+      "video_count": 1,
+      "has_index": false,
+      "prompt_requests_depth": false,
+      "vision_available": true
+    }
+  },
+  "run_id": "run_07a7704f05d9131a",
+  "answer_zh": "我已看完全片 0–19.29s（运动曲线和 4 次取证，调用预算已用尽），结论是：**疑似有人进入轨道区域，但没有确认“上轨横穿”，也没有列车通过。**\n\n已看的取证内容与看到的情况：\n- 全片运动峰值在 12.19s（帧差 49.4%），11.4–12.2s 明显上升。\n- 0–10s（抽样 12 帧，1.2fps）：近处和中景铁轨上没有清晰人影，只有远处道床方向有非常小的浅色人影，看不清是否在轨面上。\n- 10–14s（12 帧，4fps）：11.5s 之后，左侧铁轨远处（近弯道处）出现 3–4 个人，到 13.75s 更清楚，人在道床碎石边缘行走或站立，有人沿铁轨方向移动。\n- 14–19s（12 帧，4fps）：仍有 2–3 人在左侧轨道外侧道床边缘活动，其中一人似乎推着或骑着自行车（小型两轮车）；看不清是否踩在钢轨上。\n- 全片未看到火车、汽车等车辆，因此不存在人与车辆接触的情况。\n\n看不清或尚未细看的内容：\n- 0–10s 只做了 1.2fps 抽样（未逐帧细看），远处人影是否真的进入轨道、何时进入，仍不确定。\n- 人员与钢轨的相对位置、是否真的跨越轨道，因距离远、分辨率有限，无法判定；这需要更近的放大或更高帧率细看，本轮预算已用完（4/4 次）。\n- 本轮没有做任何标定测量，不能给出距离或越线判定。\n\n因此，按目前证据只能定性为“疑似人员进入轨道区域（道床边缘）”，不是已确认的侵入事故。如果你需要正式定性，我可以提议用铁路场景包跑一次全流程报告；那属于新任务，需要你在界面上确认启动。\n\n【覆盖声明】已细看 9.3s、测量 0.0s、抽样 10.0s、仅运动索引 0.0s，未知 0.0s（全片 19.3s）。\n未看/未细看区间：0.0–10.0s；这些区间不能当作“没有”。",
+  "answer_limitations": [
+    "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+    "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+    "未看/取证失败区间：0.0–10.0s；这些区间不能当作“没有”。"
+  ],
+  "tool_trace": [
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 326.6,
+      "ok": true,
+      "summary": "motion_map 0.0-19.3s 0 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4183.4,
+      "ok": true,
+      "summary": "dense_frames 10.0-14.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3417.8,
+      "ok": true,
+      "summary": "dense_frames 14.0-19.3s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 5274.3,
+      "ok": true,
+      "summary": "scan 0.0-10.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model"
+    }
+  ],
+  "tools": [
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window"
+  ],
+  "coverage": {
+    "duration_s": 19.290433,
+    "accounted_s": 19.29,
+    "inspected": [
+      {
+        "t_start": 10.0,
+        "t_end": 19.29,
+        "precision": "fine"
+      }
+    ],
+    "measured": [],
+    "sampled": [
+      {
+        "t_start": 0.0,
+        "t_end": 10.0,
+        "density": {
+          "count": 12,
+          "fps": 0.0
+        },
+        "tool": "scan"
+      }
+    ],
+    "indexed": [],
+    "unknown": [
+      {
+        "t_start": 19.29,
+        "t_end": 19.290433
+      }
+    ],
+    "failed": [],
+    "failed_history": []
+  },
+  "coverage_partition_s": {
+    "duration_s": 19.29,
+    "accounted_s": 19.29,
+    "ratio": 0.999978,
+    "partition_s": {
+      "inspected": 9.29,
+      "measured": 0,
+      "sampled": 10.0,
+      "indexed": 0,
+      "failed": 0,
+      "unknown": 0.0
+    },
+    "statement": "覆盖 100%：细看 9.3s，测量 0.0s，抽样 10.0s（12 帧 / 10.0s / 1.20fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+  },
+  "unseen": [
+    {
+      "t_start": 0.0,
+      "t_end": 10.0,
+      "kind": "not_fine"
+    }
+  ],
+  "not_fine": [
+    {
+      "t_start": 0.0,
+      "t_end": 10.0,
+      "kind": "not_fine"
+    }
+  ],
+  "evidence_budget": {
+    "duration_s": 19.29,
+    "tier": "standard",
+    "calls": 4,
+    "frames_per_call": 12,
+    "frames": 48,
+    "floor_calls": 4,
+    "per_minute": 6.0,
+    "cap": 24,
+    "raw_calls": 1.929,
+    "scans_after_map": 3,
+    "motion_map_covered": true,
+    "source": "duration_ratio+tier"
+  },
+  "degradations": [],
+  "checks": {
+    "agent_loop": true,
+    "has_motion_map": true,
+    "has_coarse_scan": true,
+    "has_locate_or_fine": true,
+    "lists_unseen": true,
+    "no_traffic_report": true,
+    "not_identity": true
+  }
+}

@@ -1,0 +1,20 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal','--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+page.on('console', m=>{const t=m.text(); if(t.includes('report')||t.includes('报告')||t.includes('error')) console.log('C',t.slice(0,200));});
+page.on('pageerror', e=>console.log('E',e.message.slice(0,200)));
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&speed=8',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(12000);
+const r=await page.evaluate(async()=>{
+ const a=window.__PARIS__.runtime.agent, ui=window.__PARIS__.ui;
+ const p=await a.generateReport();
+ await new Promise(r=>setTimeout(r,800));
+ const f=document.querySelector('#rdFrame');
+ const before={htmlLen:(p?.html||'').length, srcdocLen:(f?.srcdoc||'').length, pending:(f?.srcdoc||'').includes('尚未生成')};
+ ui.showReport(p);
+ await new Promise(r=>setTimeout(r,500));
+ const after={srcdocLen:(f?.srcdoc||'').length, pending:(f?.srcdoc||'').includes('尚未生成'), head:(f?.srcdoc||'').slice(0,120)};
+ return {report:!!p, ev:p?.evidenceCount, before, after, hasShow:typeof ui.showReport};
+});
+console.log(JSON.stringify(r,null,1));
+await browser.close();

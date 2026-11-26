@@ -1,0 +1,28 @@
+{
+  "schema_version": "044-l0-attestation-fixtures@1",
+  "valid": {
+    "source_content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "duration_s": 12.0,
+    "covered_intervals": [[0.0, 4.0], {"start_s": 4.0, "end_s": 12.0}],
+    "model_calls": 0,
+    "local_cost": {"cpu_s": 0.25, "wall_s": 0.4, "frames_examined": 24},
+    "control": {"valid": true, "ref": "synthetic-control-v1"},
+    "candidates": [{"synthetic": "must never enter an external request"}]
+  },
+  "coverage_gap": {
+    "source_content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "duration_s": 12.0,
+    "covered_intervals": [[0.0, 4.0], [5.0, 12.0]],
+    "model_calls": 0,
+    "local_cost": {"cpu_s": 0.25, "wall_s": 0.4, "frames_examined": 24},
+    "control": {"valid": true, "ref": "synthetic-control-v1"}
+  },
+  "invalid_control": {
+    "source_content_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "duration_s": 12.0,
+    "covered_intervals": [[0.0, 12.0]],
+    "model_calls": 0,
+    "local_cost": {"cpu_s": 0.25, "wall_s": 0.4, "frames_examined": 24},
+    "control": {"valid": false, "ref": "synthetic-control-v1"}
+  }
+}

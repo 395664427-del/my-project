@@ -1,0 +1,765 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/008-traffic-accident-quality/contracts/perception-evidence.schema.json",
+  "title": "九问百目 · 感知证据（perception.json）",
+  "$comment": "一次运行的完整场景/标定/轨迹/测量记录。events.json 只放 PerceptionSummary 摘要；完整序列放本文件，避免事件文件膨胀。所有坐标均为源视频像素（除非字段名以 _m 结尾）。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "video_id",
+    "generated_at",
+    "degraded",
+    "scene",
+    "calibration",
+    "tracks",
+    "measurements",
+    "model_refs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "video_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "degraded": {
+      "type": "boolean"
+    },
+    "scene": {
+      "$ref": "#/$defs/SceneProfile"
+    },
+    "calibration": {
+      "$ref": "#/$defs/CalibrationProfile"
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RoadUserTrack"
+      }
+    },
+    "measurements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/MeasurementEvidence"
+      }
+    },
+    "model_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ModelRef"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "SceneProfile": {
+      "type": "object",
+      "required": [
+        "route_id",
+        "camera_mode",
+        "scene_type",
+        "day_night",
+        "lens",
+        "width",
+        "height",
+        "calibration_status",
+        "confidence",
+        "degraded",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "camera_mode": {
+          "enum": [
+            "fixed",
+            "dashcam",
+            "ptz",
+            "drone",
+            "handheld",
+            "unknown"
+          ]
+        },
+        "scene_type": {
+          "enum": [
+            "intersection",
+            "highway",
+            "tunnel",
+            "parking",
+            "other",
+            "unknown"
+          ]
+        },
+        "day_night": {
+          "enum": [
+            "day",
+            "night",
+            "dusk",
+            "unknown"
+          ]
+        },
+        "lens": {
+          "enum": [
+            "pinhole",
+            "fisheye",
+            "unknown"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "calibration_status": {
+          "enum": [
+            "uncalibrated",
+            "valid",
+            "invalid"
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "auto",
+            "cli",
+            "pack_default"
+          ]
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "CalibrationProfile": {
+      "type": "object",
+      "required": [
+        "method",
+        "metric_valid"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "ground_homography",
+            "scale_ttc",
+            "none"
+          ]
+        },
+        "control_points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "image_xy",
+              "world_xy"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "image_xy": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "world_xy": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "homography": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "reprojection_error_px": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "metric_valid": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ground_homography"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "control_points",
+              "homography",
+              "reprojection_error_px"
+            ],
+            "properties": {
+              "control_points": {
+                "minItems": 4
+              },
+              "homography": {
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "scale_ttc"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "metric_valid": {
+                "const": false
+              }
+            },
+            "$comment": "scale_ttc 不输出绝对米制距离；TTC/相对速度可写进 measurement.ttc_min_s，但 metric_valid=false，报告必须标'相对测量'。"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "metric_valid": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RoadUserTrack": {
+      "type": "object",
+      "required": [
+        "track_id",
+        "class",
+        "t_start",
+        "t_end",
+        "frames",
+        "quality",
+        "state",
+        "source_model",
+        "scene_route_id",
+        "reid_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "track_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "class": {
+          "enum": [
+            "person",
+            "rider",
+            "bicycle",
+            "e_bike",
+            "tricycle",
+            "motorcycle",
+            "car",
+            "van",
+            "truck",
+            "bus",
+            "fallen_person"
+          ]
+        },
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "frames": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/RoadUserFrame"
+          }
+        },
+        "quality": {
+          "$ref": "#/$defs/TrackQuality"
+        },
+        "state": {
+          "enum": [
+            "tentative",
+            "confirmed",
+            "lost",
+            "removed"
+          ]
+        },
+        "source_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scene_route_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reid_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "previous_track_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RoadUserFrame": {
+      "type": "object",
+      "required": [
+        "t_s",
+        "frame_index",
+        "bbox",
+        "score"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "t_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "frame_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bbox": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          },
+          "$comment": "[x,y,w,h] 源视频像素；w/h 必须为正。"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mask_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on_ground_xy": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "speed_mps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ttc_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "TrackQuality": {
+      "type": "object",
+      "required": [
+        "detection_support",
+        "lost_frames",
+        "identity_stability",
+        "scale_jump_count",
+        "id_switch_suspects"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "detection_support": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "lost_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "identity_stability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "scale_jump_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "id_switch_suspects": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "MeasurementEvidence": {
+      "type": "object",
+      "required": [
+        "pair_track_ids",
+        "method",
+        "gap_series_px",
+        "impact_detected",
+        "post_impact_cue",
+        "identity_distinct",
+        "track_coverage",
+        "metric_valid",
+        "validity",
+        "confidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pair_track_ids": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "method": {
+          "enum": [
+            "ground_homography",
+            "scale_ttc",
+            "pixel_scan",
+            "template_fallback"
+          ]
+        },        "gap_series_px": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "gap_series_m": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "gap_min_px": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "gap_end_px": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "gap_min_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "gap_end_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ttc_min_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "pet_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "impact_detected": {
+          "type": "boolean"
+        },
+        "post_impact_cue": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "deceleration",
+              "yaw_change",
+              "fall_aspect",
+              "stop",
+              "debris",
+              "sustained_contact",
+              "loss_of_control"
+            ]
+          }
+        },
+        "impact_kind": {
+          "type": "string",
+          "enum": [
+            "",
+            "rear_end",
+            "vehicle_vehicle",
+            "barrier",
+            "rollover",
+            "single_vehicle"
+          ]
+        },
+        "identity_distinct": {
+          "type": "boolean"
+        },
+        "track_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metric_valid": {
+          "type": "boolean"
+        },
+        "validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown"
+          ]
+        },
+        "invalid_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "identity_not_distinct",
+            "scale_jump",
+            "insufficient_track_coverage",
+            "gap_scan_degenerate",
+            "calibration_missing",
+            "camera_motion_uncompensated",
+            "model_unavailable",
+            "budget_skipped",
+            null
+          ]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "validity": {
+                "const": "valid"
+              }
+            },
+            "required": [
+              "validity"
+            ]
+          },
+          "then": {
+            "properties": {
+              "identity_distinct": {
+                "const": true
+              },
+              "track_coverage": {
+                "minimum": 0.7
+              },
+              "gap_series_px": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "validity": {
+                "const": "invalid"
+              }
+            },
+            "required": [
+              "validity"
+            ]
+          },
+          "then": {
+            "required": [
+              "invalid_reason"
+            ],
+            "properties": {
+              "invalid_reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "metric_valid": {
+                "const": true
+              }
+            },
+            "required": [
+              "metric_valid"
+            ]
+          },
+          "then": {
+            "required": [
+              "gap_min_m"
+            ],
+            "$comment": "metric_valid=true 时必须给出米制最小间隙；否则报告不得声称有米制测量。"
+          }
+        }
+      ]
+    },
+    "ModelRef": {
+      "type": "object",
+      "required": [
+        "model_id",
+        "version",
+        "sha256",
+        "license",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "available",
+            "missing",
+            "hash_mismatch",
+            "license_blocked",
+            "load_failed"
+          ]
+        }
+      }
+    }
+  }
+}

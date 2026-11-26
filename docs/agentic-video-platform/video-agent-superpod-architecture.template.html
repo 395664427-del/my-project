@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<!-- 源模板：生成时把 superpod/*.svg 内联到 SVG 占位符，输出 video-agent-superpod-architecture.html。Mermaid 源在 superpod/*.mmd。 -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Arts · Video Agent Superpod 架构</title>
+<style>
+  :root {
+    --fg: #18202b;
+    --muted: #657184;
+    --border: #dde2ea;
+    --card: #ffffff;
+    --bg: #f4f6f9;
+    --blue: #2563eb;
+    --blue-bg: #eff6ff;
+    --green: #059669;
+    --green-bg: #ecfdf5;
+    --orange: #ea580c;
+    --orange-bg: #fff7ed;
+    --purple: #7c3aed;
+    --purple-bg: #f5f3ff;
+    --red: #dc2626;
+    --red-bg: #fef2f2;
+    --slate: #475569;
+    --slate-bg: #f8fafc;
+    --shadow: 0 14px 44px rgba(15, 23, 42, .07);
+    --radius: 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fg: #e7ebf2;
+      --muted: #96a0b2;
+      --border: #29303c;
+      --card: #12161d;
+      --bg: #0b0e13;
+      --blue: #7aa2ff;
+      --blue-bg: #14213d;
+      --green: #68d391;
+      --green-bg: #10261d;
+      --orange: #f6ad55;
+      --orange-bg: #2a1a0c;
+      --purple: #b794f4;
+      --purple-bg: #20152f;
+      --red: #f87171;
+      --red-bg: #2a1212;
+      --slate: #94a3b8;
+      --slate-bg: #161b24;
+      --shadow: 0 14px 44px rgba(0, 0, 0, .35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    padding: 28px 20px 48px;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.55;
+  }
+  #superpod-viz {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 28px 32px 38px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  #superpod-viz h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -.01em; }
+  #superpod-viz h2 { margin: 0 0 6px; font-size: 19px; }
+  #superpod-viz h3 { margin: 0 0 6px; font-size: 15px; }
+  #superpod-viz p { margin: 0; }
+  #superpod-viz a { color: var(--blue); text-decoration: none; }
+  #superpod-viz a:hover { text-decoration: underline; }
+  .sub { color: var(--muted); font-size: 13.5px; }
+  .topline {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 18px; flex-wrap: wrap; margin-bottom: 16px;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 5px 11px; font-size: 12px; color: var(--muted);
+    background: var(--slate-bg); white-space: nowrap;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 20px; }
+  .tab {
+    appearance: none; border: 1px solid var(--border); background: transparent;
+    color: var(--muted); border-radius: 999px; padding: 7px 13px;
+    font: inherit; font-size: 13px; line-height: 1.2; cursor: pointer;
+  }
+  .tab:hover { color: var(--fg); }
+  .tab.active { background: var(--fg); color: var(--card); border-color: var(--fg); }
+  .tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  [role="tabpanel"][hidden] { display: none !important; }
+  .section { margin-top: 18px; }
+  .section-head { margin-bottom: 12px; }
+  .grid { display: grid; gap: 12px; }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 980px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 720px) {
+    #superpod-viz { padding: 20px 16px 28px; }
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  }
+  .card {
+    border: 1px solid var(--border); border-radius: 12px;
+    background: var(--card); padding: 14px 15px;
+  }
+  .card.blue { background: var(--blue-bg); border-color: color-mix(in srgb, var(--blue) 35%, var(--border)); }
+  .card.green { background: var(--green-bg); border-color: color-mix(in srgb, var(--green) 35%, var(--border)); }
+  .card.orange { background: var(--orange-bg); border-color: color-mix(in srgb, var(--orange) 35%, var(--border)); }
+  .card.purple { background: var(--purple-bg); border-color: color-mix(in srgb, var(--purple) 35%, var(--border)); }
+  .card.red { background: var(--red-bg); border-color: color-mix(in srgb, var(--red) 35%, var(--border)); }
+  .card .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .card ul { margin: 8px 0 0; padding-left: 18px; }
+  .card li { margin: 3px 0; font-size: 13px; }
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
+    position: relative;
+  }
+  @media (max-width: 1100px) { .pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { .pipeline { grid-template-columns: 1fr; } }
+  .step {
+    position: relative; border: 1px solid var(--border); border-radius: 14px;
+    padding: 13px 13px 12px; background: var(--card); min-height: 150px;
+  }
+  .step:not(:last-child)::after {
+    content: "→"; position: absolute; right: -15px; top: 50%;
+    transform: translateY(-50%); color: var(--muted); font-weight: 700; font-size: 16px;
+  }
+  @media (max-width: 1100px) {
+    .step:nth-child(3)::after, .step:nth-child(6)::after { content: "↓"; right: 50%; top: auto; bottom: -16px; transform: translateX(50%); }
+  }
+  @media (max-width: 720px) {
+    .step:not(:last-child)::after { content: "↓"; right: 50%; top: auto; bottom: -16px; transform: translateX(50%); }
+  }
+  .step .num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 8px; font-size: 12px;
+    font-weight: 700; background: var(--slate-bg); color: var(--slate); margin-bottom: 8px;
+  }
+  .step h3 { font-size: 14px; margin-bottom: 4px; }
+  .step .sub { font-size: 12.5px; }
+  .step .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+  .chip {
+    display: inline-block; border: 1px solid var(--border); border-radius: 999px;
+    padding: 2px 7px; font-size: 11px; color: var(--muted); background: var(--card);
+  }
+  .step.control { border-top: 3px solid var(--blue); }
+  .step.perception { border-top: 3px solid var(--green); }
+  .step.agent { border-top: 3px solid var(--orange); }
+  .step.evidence { border-top: 3px solid var(--purple); }
+  .branch-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  @media (max-width: 900px) { .branch-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .branch-row { grid-template-columns: 1fr; } }
+  .branch {
+    border: 1px dashed color-mix(in srgb, var(--red) 55%, var(--border));
+    background: var(--red-bg); border-radius: 12px; padding: 10px 12px;
+  }
+  .branch b { display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .branch span { font-size: 12px; color: var(--muted); }
+  .diagram {
+    border: 1px solid var(--border); border-radius: 12px; background: var(--card);
+    padding: 10px; overflow: auto; margin-top: 12px;
+  }
+  .diagram svg { display: block; width: auto; height: auto; min-width: 1100px; max-width: none; }
+  .diagram.wide svg { min-width: 1500px; }
+  @media (max-width: 720px) { .diagram svg, .diagram.wide svg { min-width: 900px; } }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 8px 9px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .callout {
+    border-left: 3px solid var(--blue); background: var(--blue-bg);
+    border-radius: 0 10px 10px 0; padding: 11px 14px; margin: 12px 0;
+    font-size: 13px;
+  }
+  .callout.warn { border-left-color: var(--red); background: var(--red-bg); }
+  .downloads { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .downloads a {
+    border: 1px solid var(--border); border-radius: 999px; padding: 6px 11px;
+    font-size: 12px; color: var(--fg); background: var(--slate-bg);
+  }
+  .footnote { margin-top: 18px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="superpod-viz">
+  <div class="topline">
+    <div>
+      <h1>Video Agent Superpod</h1>
+      <p class="sub">并行分析执行面：很多 worker、少数 agent、一条有预算与覆盖的漏斗。不是“每帧一个 agent”。</p>
+    </div>
+    <div class="badge"><span class="dot"></span> 设计稿 · 2026-10-29 · 未实现</div>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Superpod 架构视图">
+    <button class="tab active" id="tab-flow" role="tab" aria-controls="panel-flow" aria-selected="true" type="button">端到端流水线</button>
+    <button class="tab" id="tab-loop" role="tab" aria-controls="panel-loop" aria-selected="false" type="button">控制循环</button>
+    <button class="tab" id="tab-planes" role="tab" aria-controls="panel-planes" aria-selected="false" type="button">三平面架构</button>
+    <button class="tab" id="tab-tasks" role="tab" aria-controls="panel-tasks" aria-selected="false" type="button">任务图与状态</button>
+    <button class="tab" id="tab-satellite" role="tab" aria-controls="panel-satellite" aria-selected="false" type="button">卫星 / 大图</button>
+    <button class="tab" id="tab-deploy" role="tab" aria-controls="panel-deploy" aria-selected="false" type="button">部署与容量</button>
+    <button class="tab" id="tab-decisions" role="tab" aria-controls="panel-decisions" aria-selected="false" type="button">关键决策</button>
+  </div>
+
+  <section id="panel-flow" role="tabpanel" aria-labelledby="tab-flow">
+    <div class="section-head">
+      <h2>端到端：一条有预算、有覆盖、可回放的漏斗</h2>
+      <p class="sub">从用户提问到报告落库，只有“粗扫 → 候选 → 细看 → 验证 → 合并”这条主链；并行只发生在该并行的层。</p>
+    </div>
+
+    <div class="pipeline">
+      <div class="step control">
+        <div class="num">1</div>
+        <h3>受理 / 校验</h3>
+        <p class="sub">解码实测时长/帧率/分辨率；权限、租户配额、模型可用性。不调用模型。</p>
+        <div class="chips"><span class="chip">元数据</span><span class="chip">租户隔离</span><span class="chip">配额</span></div>
+      </div>
+      <div class="step control">
+        <div class="num">2</div>
+        <h3>规划</h3>
+        <p class="sub">问题契约、证据槽位、粒度、worker 配比、成本/时延估算；超预算先给降档方案。</p>
+        <div class="chips"><span class="chip">scan / focus</span><span class="chip">预算</span><span class="chip">时限</span></div>
+      </div>
+      <div class="step perception">
+        <div class="num">3</div>
+        <h3>粗扫 L0 / L1</h3>
+        <p class="sub">零 token 活动/帧差/光流；10–30s 片段 1–2fps 检测/跟踪；候选带原因与覆盖。</p>
+        <div class="chips"><span class="chip">0 token</span><span class="chip">片段并行</span><span class="chip">覆盖账本</span></div>
+      </div>
+      <div class="step agent">
+        <div class="num">4</div>
+        <h3>协调</h3>
+        <p class="sub">读候选/覆盖/成本；判断证据够不够、下一步看哪、何时停；无候选走负发现。</p>
+        <div class="chips"><span class="chip">边际增益</span><span class="chip">停止条件</span><span class="chip">预算</span></div>
+      </div>
+      <div class="step agent">
+        <div class="num">5</div>
+        <h3>细看 / 验证 L2 / L3</h3>
+        <p class="sub">3–5s 候选窗，8–16 帧/次多帧 VLM；帧级只答明确子问题（接触/信号/OCR），不通用描述整帧。</p>
+        <div class="chips"><span class="chip">多帧批调用</span><span class="chip">帧级按需</span><span class="chip">测量优先</span></div>
+      </div>
+      <div class="step evidence">
+        <div class="num">6</div>
+        <h3>合并 / 报告</h3>
+        <p class="sub">去重、实体/时间对齐、冲突保留、覆盖合并、Claim 门；双语报告 + 引用 + 局限 + 记忆写回。</p>
+        <div class="chips"><span class="chip">证据图</span><span class="chip">claim gate</span><span class="chip">可回放</span></div>
+      </div>
+    </div>
+
+    <div class="branch-row">
+      <div class="branch"><b>无候选</b><span>→ 负发现 + 已扫描覆盖证明；不写“没有事件”</span></div>
+      <div class="branch"><b>预算 / 时限不足</b><span>→ 降 fps / 减窗口 / 部分结果 + 缺口声明</span></div>
+      <div class="branch"><b>失败 / 限流</b><span>→ 重试 / hedge / 降档 / 显式失败，不伪装成功</span></div>
+      <div class="branch"><b>高风险 Claim</b><span>→ 独立证据/测量 + 人工复核，不靠多 agent 投票</span></div>
+    </div>
+
+    <div class="grid grid-4 section">
+      <div class="card blue"><div class="k">不变量 1</div><p><b>证据先于结论</b></p><p class="sub">每条 Claim 有帧/测量/原话与覆盖；没有证据不进正文。</p></div>
+      <div class="card green"><div class="k">不变量 2</div><p><b>粒度有理由</b></p><p class="sub">每个 fan-out 说明为什么切这么细；帧级只答专门子问题。</p></div>
+      <div class="card orange"><div class="k">不变量 3</div><p><b>失败可见</b></p><p class="sub">不可用/超时/限流/未覆盖显式声明，不能写成“未检出”。</p></div>
+      <div class="card purple"><div class="k">不变量 4</div><p><b>同预算比较</b></p><p class="sub">没有单 agent 基线与消融，不宣称“更快/更准”。</p></div>
+    </div>
+
+    <div class="callout">
+      <b>控制循环</b>：受理 → 规划 → 调度 → 粗扫 → 协调 → 细看/验证 → 合并 → 报告。虚线是异常出口；证据面在每个阶段写入黑板/证据图/覆盖/成本，报告只消费已绑定证据的 Claim。详细控制循环见「控制循环」页签。
+    </div>
+  </section>
+
+  <section id="panel-loop" role="tabpanel" aria-labelledby="tab-loop" hidden>
+    <div class="section-head">
+      <h2>控制循环：并行的只有片段/窗口，合并是收敛点</h2>
+      <p class="sub">这张图是上页流水线的详细版：控制面派发，感知面并行粗扫，Agent 面按需细看/验证，证据面全程记账。</p>
+    </div>
+    <div class="diagram wide"><!--SVG:flow--></div>
+    <div class="legend">
+      <span><i style="background:#eff6ff;border:1px solid #2563eb"></i>控制面</span>
+      <span><i style="background:#ecfdf5;border:1px solid #059669"></i>感知面</span>
+      <span><i style="background:#fff7ed;border:1px solid #ea580c"></i>Agent 面</span>
+      <span><i style="background:#f5f3ff;border:1px solid #7c3aed"></i>证据面</span>
+      <span><i style="background:#fef2f2;border:1px solid #dc2626"></i>异常/降级</span>
+    </div>
+  </section>
+
+  <section id="panel-planes" role="tabpanel" aria-labelledby="tab-planes" hidden>
+    <div class="section-head">
+      <h2>三平面：控制、感知、Agent，加一个证据面</h2>
+      <p class="sub">感知面做确定性事实与大图切片；Agent 面只做协调/验证/合并；证据面保证结论可追溯。</p>
+    </div>
+    <div class="diagram wide"><!--SVG:planes--></div>
+    <div class="grid grid-4 section">
+      <div class="card blue"><div class="k">控制面</div><ul><li>受理/配额/预算</li><li>任务图/租约/重试/hedge</li><li>模型路由/批处理</li><li>事件与可观测</li></ul></div>
+      <div class="card green"><div class="k">感知面</div><ul><li>L0 活动/帧差/光流</li><li>检测/跟踪/测量</li><li>抽帧/HUD/ROI</li><li>大图 tile/坐标</li></ul></div>
+      <div class="card orange"><div class="k">Agent 面</div><ul><li>协调器：看哪/够不够/停止</li><li>片段 agent：观察/候选</li><li>帧级验证器：专门子问题</li><li>合并/Claim/报告</li></ul></div>
+      <div class="card purple"><div class="k">证据面</div><ul><li>共享黑板</li><li>证据图（支持/反驳）</li><li>覆盖账本（逐段/逐 tile）</li><li>成本账本/运行记录</li></ul></div>
+    </div>
+  </section>
+
+  <section id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" hidden>
+    <div class="section-head">
+      <h2>任务图与状态：每个片段/窗口都是可恢复的任务</h2>
+      <p class="sub">并行发生在 scan/focus/verify 节点；merge 与 claim gate 是收敛点；失败/取消不会改写已完成证据。</p>
+    </div>
+    <div class="diagram"><!--SVG:tasks--></div>
+    <div class="grid grid-2 section">
+      <div class="card">
+        <h3>Run 状态</h3>
+        <table>
+          <tr><th>状态</th><th>含义 / 出口</th></tr>
+          <tr><td><code>accepted</code></td><td>已受理，未规划</td></tr>
+          <tr><td><code>planning</code></td><td>问题契约/任务图/估算</td></tr>
+          <tr><td><code>queued</code></td><td>等待调度</td></tr>
+          <tr><td><code>running</code></td><td>任务执行中</td></tr>
+          <tr><td><code>merging</code></td><td>去重/冲突/覆盖/Claim</td></tr>
+          <tr><td><code>verifying</code></td><td>高风险复核/证据门</td></tr>
+          <tr><td><code>completed / degraded / failed / cancelled</code></td><td>完成 / 有缺口 / 失败 / 取消</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Task 状态</h3>
+        <table>
+          <tr><th>状态</th><th>含义 / 出口</th></tr>
+          <tr><td><code>pending</code></td><td>依赖未满足</td></tr>
+          <tr><td><code>ready</code></td><td>可调度</td></tr>
+          <tr><td><code>queued</code></td><td>已入队/等配额</td></tr>
+          <tr><td><code>running</code></td><td>worker 执行中</td></tr>
+          <tr><td><code>succeeded / degraded</code></td><td>成功 / 有降级</td></tr>
+          <tr><td><code>failed / cancelled / skipped</code></td><td>失败 / 取消 / 条件不满足</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="callout">
+      <b>幂等与恢复</b>：任务键 = <code>run_id + task_id + input_hash + worker_version</code>；租约过期重排；取消只停止派发，在途调用记录结果与费用；确定性 worker 可缓存/重放，模型 worker 记录版本/参数并标注非确定性。
+    </div>
+  </section>
+
+  <section id="panel-satellite" role="tabpanel" aria-labelledby="tab-satellite" hidden>
+    <div class="section-head">
+      <h2>卫星 / 大图：空间轴的同一套漏斗</h2>
+      <p class="sub">全局 overview → 20% 重叠 tile → 批量检测 → 只对候选 tile 调 VLM → 地理坐标合并；“上千 agent”实际是上千 tile worker + 少量 VLM。</p>
+    </div>
+    <div class="diagram"><!--SVG:satellite--></div>
+    <div class="grid grid-3 section">
+      <div class="card green"><div class="k">必须做</div><ul><li>全局 overview 保留大目标/上下文</li><li>512–1024px tile，约 20% overlap</li><li>所有 tile 批量检测</li><li>候选 top-k 才进 VLM</li></ul></div>
+      <div class="card purple"><div class="k">坐标</div><ul><li>tile 原点/仿射/CRS</li><li>父图坐标 → 地理坐标</li><li>NMS/WBF/局部 NMS 去重</li><li>缺 CRS 只输出像素并声明</li></ul></div>
+      <div class="card red"><div class="k">不能做</div><ul><li>每 tile 一个通用 LLM</li><li>只看 tile 不看 overview</li><li>没覆盖完写“全图没有”</li><li>把图像坐标当地理坐标</li></ul></div>
+    </div>
+  </section>
+
+  <section id="panel-deploy" role="tabpanel" aria-labelledby="tab-deploy" hidden>
+    <div class="section-head">
+      <h2>部署：先单机验证，再 worker 池 + 批处理</h2>
+      <p class="sub">当前仓库并发只有 task=1 / tenant=2 / agent=2，没有 GPU 批处理；Superpod 需要新的执行面，不是调大一个环境变量。</p>
+    </div>
+    <div class="diagram"><!--SVG:deployment--></div>
+    <div class="grid grid-3 section">
+      <div class="card blue"><div class="k">MVP</div><ul><li>API + 控制面 + 调度器同机</li><li>4–8 CPU worker</li><li>2–4 VLM 并发（外部 API）</li><li>SQLite/Postgres + 本地对象存储</li><li>验证片段并行 + 证据合并</li></ul></div>
+      <div class="card green"><div class="k">规模化</div><ul><li>独立 scheduler + worker pool</li><li>CPU 池 + GPU 池</li><li>vLLM continuous batching</li><li>Postgres + 对象存储 + 队列</li><li>多租户配额/优先级/预留</li></ul></div>
+      <div class="card orange"><div class="k">容量公式</div><p class="sub">并发 ≈ 目标吞吐 × 单任务延迟；墙钟 ≈ 串行 + 关键路径 + 合并 + 排队；最大加速 ≤ 1/串行占比。先测服务并发，再定 worker 数。</p></div>
+    </div>
+    <div class="callout warn">
+      <b>不要按 agent 数量做容量</b>：按任务吞吐/模型并发/帧吞吐做容量。32 个 agent 打到 4 个模型并发槽，只会把队列拉长。
+    </div>
+  </section>
+
+  <section id="panel-decisions" role="tabpanel" aria-labelledby="tab-decisions" hidden>
+    <div class="section-head">
+      <h2>关键决策：为什么不是 25fps × 25 个 agent</h2>
+      <p class="sub">并行是对的，粒度要选对；精度来自证据合并，不来自 agent 数量。</p>
+    </div>
+    <div class="grid grid-2">
+      <div class="card">
+        <h3>60 秒视频的成本量级</h3>
+        <table>
+          <tr><th>方案</th><th>调用</th><th>帧</th><th>视觉 token*</th><th>时序</th></tr>
+          <tr><td>每帧 1 个 VLM（25fps）</td><td>1,500</td><td>1,500</td><td>48K–216K</td><td>无帧间运动</td></tr>
+          <tr><td>1fps + 8 帧/次</td><td>8</td><td>60</td><td>1.9K–8.6K</td><td>8 帧</td></tr>
+          <tr><td>3s 窗 + 12 帧/次（20 窗）</td><td>20</td><td>240</td><td>7.7K–34.6K</td><td>12 帧/窗</td></tr>
+        </table>
+        <p class="sub" style="margin-top:8px">* 按 32–144 token/帧估算；实际随模型/分辨率变化。</p>
+      </div>
+      <div class="card">
+        <h3>帧级 worker 准入</h3>
+        <ul>
+          <li>必须绑定明确子问题（接触/信号/OCR/手部动作）</li>
+          <li>必须有 ROI 与合并规则</li>
+          <li>必须有预算（帧数/调用/金额）</li>
+          <li>必须有预期收益（解决冲突/时刻精度/读文字）</li>
+          <li>默认走 8–16 帧多帧批调用，不派 75 个通用 agent</li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid grid-2 section">
+      <div class="card">
+        <h3>评测必须包含</h3>
+        <ul>
+          <li>同预算单 agent / 串行基线</li>
+          <li>粒度消融：片段 / 3s / 1s / 帧</li>
+          <li>worker 数：1 / 4 / 8 / 16 / 32</li>
+          <li>批处理开/关、协调器开/关</li>
+          <li>慢 worker / 限流 / 超时故障注入</li>
+          <li>卫星 tile 召回 / 重复 / 坐标误差</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>对外口径</h3>
+        <ul>
+          <li>Superpod 是并行分析织体，不是无限算力</li>
+          <li>受模型服务吞吐、租户配额、API 限流约束</li>
+          <li>默认片段粒度；全片每帧通用调用需专门能力+预算+消融</li>
+          <li>没有同预算基线与消融，不宣称“更快/更准”</li>
+        </ul>
+      </div>
+    </div>
+    <div class="downloads">
+      <a href="superpod/flow.svg" download>下载流程图 SVG</a>
+      <a href="superpod/flow.png" download>下载流程图 PNG</a>
+      <a href="superpod/planes.svg" download>下载三平面 SVG</a>
+      <a href="superpod/satellite.svg" download>下载卫星流程 SVG</a>
+      <a href="superpod/deployment.svg" download>下载部署图 SVG</a>
+    </div>
+  </section>
+
+  <p class="footnote">
+    关联文档：<a href="./video-agent-superpod-design.md">端到端设计</a> ·
+    <a href="./video-agent-superpod.md">分析/文献稿</a> ·
+    <a href="../../specs/016-video-agent-superpod/spec.md">016 规格</a>。
+    Mermaid 源文件在 <code>superpod/*.mmd</code>；本页无外部依赖，可直接打开。
+  </p>
+</div>
+
+<script>
+  (function () {
+    var root = document.getElementById('superpod-viz');
+    var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
+    var panels = Array.prototype.slice.call(root.querySelectorAll('[role="tabpanel"]'));
+    function activate(tab) {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+      });
+      panels.forEach(function (p) {
+        p.hidden = p.id !== tab.getAttribute('aria-controls');
+      });
+    }
+    tabs.forEach(function (tab, i) {
+      tab.tabIndex = tab.classList.contains('active') ? 0 : -1;
+      tab.addEventListener('click', function () { activate(tab); });
+      tab.addEventListener('keydown', function (e) {
+        var next = null;
+        if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+        if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+        if (e.key === 'Home') next = tabs[0];
+        if (e.key === 'End') next = tabs[tabs.length - 1];
+        if (next) { e.preventDefault(); next.focus(); activate(next); }
+      });
+    });
+    var initial = tabs.filter(function (t) { return '#' + t.id === location.hash; })[0];
+    if (initial) activate(initial);
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/observation.schema.json",
+  "title": "Observation（证据项）",
+  "$comment": "模型/算法/检索/工具的输出先落 Observation，不直接作为 Claim。字段与 data-model.md §6 一致；用户可见文本用 localizedText 强制双语。",
+  "type": "object",
+  "required": [
+    "observation_id",
+    "tenant_id",
+    "user_id",
+    "source",
+    "time",
+    "modality",
+    "content",
+    "method",
+    "confidence",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "observation_id": {
+      "type": "string",
+      "pattern": "^obs_[A-Za-z0-9]+$"
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "time": {
+      "$ref": "#/$defs/timeRange"
+    },
+    "region": {
+      "$ref": "#/$defs/region"
+    },
+    "modality": {
+      "enum": [
+        "visual",
+        "audio",
+        "text",
+        "sensor",
+        "structured",
+        "human"
+      ]
+    },
+    "content": {
+      "$ref": "#/$defs/content"
+    },
+    "method": {
+      "$ref": "#/$defs/method"
+    },
+    "confidence": {
+      "$ref": "#/$defs/confidence"
+    },
+    "evidence_ref": {
+      "$ref": "#/$defs/evidenceRef"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "extensions": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "video",
+            "frame",
+            "clip",
+            "task",
+            "sensor",
+            "web",
+            "manual",
+            "model"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "uri": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        }
+      }
+    },
+    "timeRange": {
+      "type": "object",
+      "required": [
+        "start_s",
+        "end_s",
+        "timezone",
+        "alignment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alignment": {
+          "enum": [
+            "exact",
+            "estimated",
+            "unknown"
+          ]
+        },
+        "error_s": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "$comment": "start_s <= end_s 由 Pydantic/业务校验保证；JSON Schema 不做数值比较。"
+    },
+    "region": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "bbox",
+            "polygon",
+            "full_frame",
+            "point"
+          ]
+        },
+        "xyxy": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "polygon": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2
+          }
+        },
+        "frame_size": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "content": {
+      "type": "object",
+      "required": [
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/localizedText"
+        },
+        "label": {
+          "type": "string"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "value": {}
+      }
+    },
+    "method": {
+      "type": "object",
+      "required": [
+        "capability_id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params_hash": {
+          "type": "string"
+        }
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "required": [
+        "score",
+        "calibrated",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "calibrated": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "model",
+            "rule",
+            "measurement",
+            "human",
+            "fusion"
+          ]
+        }
+      }
+    },
+    "evidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame_path": {
+          "type": "string"
+        },
+        "clip_path": {
+          "type": "string"
+        },
+        "measurement_id": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

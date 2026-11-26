@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes:055:region-source-set",
+  "title": "RegionSourceSet",
+  "description": "055 区域范围与逐源元数据契约。RegionScope 是父会话 TaskContract.scope 的投影（不另建平行计数）；SourceSpec/SharedWindow 复用 session/multisource.py，055 补真实 camera/timebase/clock 元数据。未知时钟偏移绝不写 0（FR-016）。",
+  "type": "object",
+  "required": ["scope", "sources"],
+  "additionalProperties": false,
+  "properties": {
+    "scope": {
+      "type": "object",
+      "required": ["source_ids", "evidence_policy"],
+      "additionalProperties": false,
+      "properties": {
+        "source_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 8, "description": "有序源集合；N>8 显式声明未提交（FR-003）"},
+        "group_id": {"type": ["string", "null"], "description": "区域相机组（可空=会话级临时）"},
+        "topology_ref": {"type": ["string", "null"]},
+        "shared_timebase_id": {"type": ["string", "null"]},
+        "evidence_policy": {"type": "object", "description": "046 FR-006 换片更新；隔离一次性交付需求"},
+        "unsubmitted_sources": {"type": "array", "items": {"type": "object", "required": ["source_id", "reason_zh", "reason_en"], "properties": {"source_id": {"type": "string"}, "reason_zh": {"type": "string"}, "reason_en": {"type": "string"}}}, "description": "N>8 未提交源显式声明，计入未看覆盖"}
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/definitions/SourceSpec"}
+    }
+  },
+  "definitions": {
+    "SourceSpec": {
+      "type": "object",
+      "required": ["source_id", "content_hash", "timebase_id", "timebase_version", "camera_id", "time_semantics"],
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {"type": "string"},
+        "content_hash": {"type": "string", "minLength": 8},
+        "timebase_id": {"type": "string", "minLength": 1, "description": "真实媒体 TimeBase（三源校准），禁伪造 legacy-unverified"},
+        "timebase_version": {"type": "string", "minLength": 1},
+        "media_kind": {"type": "string", "enum": ["video", "image"], "default": "video"},
+        "duplicate_of": {"type": ["string", "null"], "description": "不得自副本"},
+        "independence_group_id": {"type": "string"},
+        "camera_id": {"type": "string", "minLength": 1, "description": "读 videos.camera_id，缺则 video_id 兜底并声明"},
+        "timezone": {"type": "string", "default": "UTC", "description": "IANA 时区"},
+        "time_semantics": {"type": "string", "enum": ["camera_relative", "shared"]},
+        "clock_offset_s": {"type": ["number", "null"], "description": "unknown 时 null，绝不写 0"},
+        "clock_uncertainty_s": {"type": ["number", "null"], "minimum": 0},
+        "topology_ref": {"type": ["string", "null"]},
+        "shared_timebase_id": {"type": ["string", "null"]},
+        "shared_timebase_version": {"type": ["string", "null"]},
+        "media_start_wall_time": {"type": ["string", "null"], "description": "tz-aware ISO8601；capture_time 存在时投影墙钟"}
+      }
+    },
+    "SharedWindow": {
+      "type": "object",
+      "required": ["alignment", "uncertainty_s"],
+      "additionalProperties": false,
+      "properties": {
+        "camera_window": {"type": "object"},
+        "timebase_id": {"type": ["string", "null"]},
+        "timebase_version": {"type": ["string", "null"]},
+        "t_start": {"type": ["number", "null"], "description": "unknown 时 null"},
+        "t_end": {"type": ["number", "null"]},
+        "lower_t_start": {"type": "number"},
+        "upper_t_end": {"type": "number"},
+        "uncertainty_s": {"type": "number", "minimum": 0},
+        "alignment": {"type": "string", "enum": ["shared", "measured", "unknown"], "description": "注册表三态，无第四态"},
+        "wall_start": {"type": ["string", "null"]},
+        "wall_end": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"alignment": {"const": "unknown"}}}, "then": {"properties": {"t_start": {"type": "null"}, "t_end": {"type": "null"}}, "description": "未知偏移绝不写 0，只给 lower/upper 边界"}}
+      ]
+    }
+  }
+}

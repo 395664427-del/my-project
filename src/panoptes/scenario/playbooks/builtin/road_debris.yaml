@@ -1,0 +1,204 @@
+schema_version: packflow@1
+flow_id: road_debris.hazard
+version: 1.0.0
+pack_id: road_debris
+display_name:
+  zh: 公路抛洒物分析
+  en: Road debris analysis
+description:
+  zh: 固定机位下检测路面抛洒物候选并复核；夜间只写疑似。
+  en: Detect and review road debris candidates on fixed cameras; night results stay
+    suspected.
+applicable_scenes:
+  scene_types:
+  - road_traffic
+  camera_modes:
+  - fixed
+  - handheld
+  day_night:
+  - day
+  - night
+  - any
+  negatives:
+  - zh: 非固定机位或非道路场景不适用
+    en: Not applicable off-road or on non-fixed cameras
+  example_questions:
+  - zh: 路面有没有抛洒物？
+    en: Is there debris on the road?
+inputs:
+- name: video
+  type: VideoRef
+  required: true
+outputs:
+- name: events
+  type: EventSet
+  required: true
+- name: claims
+  type: ClaimSet
+  required: true
+- name: report
+  type: Report
+  required: true
+evidence_contract:
+  claim_kinds:
+  - road_debris
+  required_evidence:
+  - frame
+  - measurement
+  - model_quote
+  min_coverage: index_only
+  fine_coverage_for_confirmed: false
+  negative_findings: required
+budgets:
+  max_cost_usd: 0.5
+  max_wall_s: 120
+  max_frames: 60
+  max_calls: 12
+claim_ceiling: suspected
+nodes:
+- id: input
+  type: video.input
+  operator: tool
+  layer: free
+  rationale:
+    zh: 先确定视频输入与时长，后续步骤才能定窗口
+    en: Resolve the video and duration first so later steps can scope windows
+  acceptance:
+    zh: 视频可解码且时长已知
+    en: Video decodes and duration is known
+- id: scope
+  type: time.scope
+  operator: tool
+  layer: free
+  needs:
+  - input
+  inputs:
+    video: $input.video
+  rationale:
+    zh: 先缩时间范围，避免全片模型调用
+    en: Scope time first to avoid full-video model calls
+  acceptance:
+    zh: 窗口在视频时长内
+    en: Window is within the video duration
+- id: skill
+  type: skill.road_debris
+  operator: tool
+  layer: measurement
+  needs:
+  - scope
+  inputs:
+    video: $scope.video
+  rationale:
+    zh: 用确定性管线做检测/跟踪/测量；测量是 confirmed 的唯一来源
+    en: Run the deterministic pipeline; measurement is the only source of confirmed
+      claims
+  acceptance:
+    zh: 每个事件/台账项有帧区间，并给出覆盖范围
+    en: Every event/ledger item has a frame range and coverage
+  on_failure:
+    action: degrade
+    fallback: mark suspected
+    report_to: report
+  model:
+    tier: none
+    deterministic: true
+  substeps:
+  - id: l0_scan
+    name:
+      zh: 全片扫描
+      en: Full-clip scan
+    why:
+      zh: 先找运动/新增物体，不先调大模型
+      en: Find motion / new objects before calling a large model
+  - id: l1_proposals
+    name:
+      zh: 小模型抛洒物候选
+      en: Small-model debris proposals
+    why:
+      zh: 小模型先筛抛洒物候选，降低误报成本
+      en: Shortlist debris candidates with a small model to cut cost
+  - id: p2_review
+    name:
+      zh: 大模型形态复核
+      en: Large-model shape review
+    why:
+      zh: 复核“是抛洒物还是路面设施/阴影”
+      en: Distinguish debris from roadside fixtures or shadows
+  - id: p6_report
+    name:
+      zh: 快速风险报告
+      en: Fast hazard report
+    why:
+      zh: 给值班可执行的结论与证据帧
+      en: Give operators an actionable conclusion and evidence frame
+  label:
+    zh: 抛洒物检测
+    en: Debris detection
+- id: evidence
+  type: evidence.bind
+  operator: tool
+  layer: free
+  needs:
+  - skill
+  inputs:
+    events: $skill.events
+  rationale:
+    zh: 先绑定证据三元组，避免无证据结论进入报告
+    en: Bind the evidence triple before any claim reaches the report
+  acceptance:
+    zh: 每个终端 Claim 都有帧/测量/原话，或显式标注缺失
+    en: Every terminal claim has frame/measurement/quote, or an explicit gap
+- id: claim
+  type: claim.emit
+  operator: tool
+  layer: free
+  needs:
+  - evidence
+  inputs:
+    events: $skill.events
+    evidence: $evidence.evidence
+  rationale:
+    zh: 证据绑定之后才发 Claim，保证结论可复核
+    en: Emit claims only after evidence binding so conclusions are reviewable
+  acceptance:
+    zh: Claim 带证据引用；confirmed 不越级
+    en: Claims carry evidence refs; confirmed is never exceeded
+  on_failure:
+    action: stop
+    report_to: report
+- id: report
+  type: report.compose
+  operator: tool
+  layer: free
+  needs:
+  - claim
+  inputs:
+    claims: $claim.claims
+    coverage: $skill.coverage
+  rationale:
+    zh: 报告只消费已绑定证据的 Claim，并写出覆盖与局限
+    en: The report consumes only evidence-bound claims and states coverage and limits
+  acceptance:
+    zh: 双语报告含 Claim、覆盖与已知局限
+    en: Bilingual report contains claims, coverage and known limits
+  on_failure:
+    action: degrade
+    report_to: report
+monitoring:
+  progress:
+  - node.started
+  - node.finished
+  coverage:
+  - duration_ratio
+  - fine_ratio
+  conflicts:
+  - measurement_vs_model
+  stop_conditions:
+  - budget_exceeded
+provenance:
+  source: builtin
+  confidence: medium
+  gt_ref: ''
+  known_limits:
+  - zh: 固定机位、单段视频定性结果
+    en: Fixed camera, single-clip qualitative result

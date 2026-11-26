@@ -1,0 +1,36 @@
+{
+  "summary": {
+    "median_s": 0.01276158299879171,
+    "mean_s": 0.019519832999018643,
+    "min_s": 0.011844458000268787,
+    "max_s": 0.03395345799799543,
+    "spread_s": 0.02210899999772664,
+    "runs": 3
+  },
+  "meta": {
+    "generated_at": "2026-11-10T09:28:09+00:00",
+    "video_id": "v_f2fa5d23d457c9cc",
+    "video_duration_s": 48.0,
+    "video_fps": 30.0,
+    "db": "var/platform.db",
+    "preset": "standard",
+    "lang": "zh",
+    "question": "视频里发生了什么？",
+    "max_steps": 0,
+    "model": "off",
+    "plan": {
+      "mode": "direct",
+      "reason_code": "short_video_direct"
+    },
+    "runs": 3,
+    "samples": [
+      0.033953,
+      0.012762,
+      0.011844
+    ],
+    "elapsed_s": 0.059,
+    "host": "JameswangdeMacBook-Pro-120.local",
+    "python": "3.13.9",
+    "baseline": null
+  }
+}

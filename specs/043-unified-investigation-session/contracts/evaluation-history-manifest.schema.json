@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/evaluation-history-manifest.schema.json",
+  "title": "EvaluationHistoryManifest",
+  "description": "Versioned longitudinal_memory history provenance. This manifest never grants fresh_independent or certification eligibility; every entry must be produced without gold or witness access.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "manifest_id", "dataset_id", "dataset_version", "protocol_mode", "seed_policy", "generic_assets", "entries", "created_at", "content_hash"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "manifest_id": {"type": "string", "pattern": "^hist_[A-Za-z0-9_-]+$"},
+    "dataset_id": {"type": "string", "minLength": 1},
+    "dataset_version": {"type": "string", "minLength": 1},
+    "protocol_mode": {"const": "longitudinal_memory"},
+    "seed_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "frozen_before_comparison", "gold_witness_access", "seed_task_contract_hash"],
+      "properties": {
+        "mode": {"enum": ["prior_turns", "frozen_seed"]},
+        "frozen_before_comparison": {"const": true},
+        "gold_witness_access": {"const": false},
+        "seed_task_contract_hash": {"type": ["string", "null"], "minLength": 8}
+      },
+      "allOf": [
+        {"if": {"properties": {"mode": {"const": "frozen_seed"}}}, "then": {"properties": {"seed_task_contract_hash": {"type": "string"}}}}
+      ]
+    },
+    "generic_assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["asset_id", "version", "sha256", "case_content_review", "contains_case_content", "access_policy"],
+        "properties": {
+          "asset_id": {"type": "string", "minLength": 1},
+          "version": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+          "case_content_review": {"enum": ["pending", "passed", "failed"]},
+          "contains_case_content": {"type": "boolean"},
+          "access_policy": {"enum": ["read_allowed", "review_only", "forbidden"]}
+        },
+        "allOf": [
+          {"if": {"properties": {"access_policy": {"const": "read_allowed"}}}, "then": {"properties": {"case_content_review": {"const": "passed"}, "contains_case_content": {"const": false}}}}
+        ]
+      }
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/HistoryEntry"}
+    },
+    "created_at": {"type": "string", "format": "date-time"},
+    "content_hash": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"}
+  },
+  "$defs": {
+    "HistoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["history_id", "source_video_id", "source_content_sha256", "origin_mode", "origin_run_id", "origin_attempt_id", "origin_task_contract_hash", "artifact_kind", "artifact_ref", "artifact_sha256", "producer", "fingerprint", "parent_refs", "answer_like", "gold_witness_access", "approval_status", "withdrawn", "validity", "access_policy", "created_at"],
+      "properties": {
+        "history_id": {"type": "string", "pattern": "^he_[A-Za-z0-9_-]+$"},
+        "source_video_id": {"type": "string", "minLength": 1},
+        "source_content_sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+        "origin_mode": {"enum": ["fresh_independent", "longitudinal_memory"]},
+        "origin_run_id": {"type": "string", "minLength": 1},
+        "origin_attempt_id": {"type": "string", "minLength": 1},
+        "origin_task_contract_hash": {"type": "string", "minLength": 8},
+        "artifact_kind": {"enum": ["working_set", "observation", "measurement", "detection", "tracking", "ocr", "asr", "vector_index", "media_catalog", "semantic_card", "evidence_unit", "entity_timeline", "instance_ledger", "claim", "hypothesis", "summary", "negative_memory", "report", "task_answer", "human_review"]},
+        "artifact_ref": {"type": "string", "minLength": 1},
+        "artifact_sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+        "producer": {"$ref": "#/$defs/Producer"},
+        "fingerprint": {"$ref": "#/$defs/Fingerprint"},
+        "parent_refs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "answer_like": {"type": "boolean"},
+        "gold_witness_access": {"const": false},
+        "approval_status": {"enum": ["not_required", "pending_review", "approved", "rejected"]},
+        "withdrawn": {"type": "boolean"},
+        "validity": {"enum": ["active", "stale", "withdrawn", "invalid"]},
+        "access_policy": {"enum": ["read_allowed", "review_only", "forbidden"]},
+        "created_at": {"type": "string", "format": "date-time"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"artifact_kind": {"enum": ["semantic_card", "entity_timeline", "instance_ledger", "claim", "hypothesis", "summary", "negative_memory", "report", "task_answer", "human_review"]}}},
+          "then": {"properties": {"answer_like": {"const": true}}}
+        },
+        {
+          "if": {"properties": {"access_policy": {"const": "read_allowed"}}},
+          "then": {"properties": {"validity": {"const": "active"}, "withdrawn": {"const": false}}}
+        },
+        {
+          "if": {"properties": {"artifact_kind": {"const": "negative_memory"}, "access_policy": {"const": "read_allowed"}}},
+          "then": {"properties": {"approval_status": {"const": "approved"}}}
+        },
+        {
+          "if": {"properties": {"withdrawn": {"const": true}}},
+          "then": {"properties": {"validity": {"const": "withdrawn"}, "access_policy": {"enum": ["review_only", "forbidden"]}}}
+        }
+      ]
+    },
+    "Producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability_id", "capability_version", "model_profile_id", "prompt_version", "tool_versions", "parameters_hash"],
+      "properties": {
+        "capability_id": {"type": "string", "minLength": 1},
+        "capability_version": {"type": "string", "minLength": 1},
+        "model_profile_id": {"type": ["string", "null"]},
+        "prompt_version": {"type": ["string", "null"]},
+        "tool_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}},
+        "parameters_hash": {"type": "string", "minLength": 8}
+      }
+    },
+    "Fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content_hash", "timebase_version", "index_version", "criteria_version", "model_profile_id", "tool_versions", "prompt_version"],
+      "properties": {
+        "content_hash": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"},
+        "timebase_version": {"type": "string", "minLength": 1},
+        "index_version": {"type": "string", "minLength": 1},
+        "criteria_version": {"type": "string", "minLength": 1},
+        "model_profile_id": {"type": "string", "minLength": 1},
+        "tool_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}},
+        "prompt_version": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/superpod-plan.schema.json",
+  "title": "SuperpodPlan（不可变执行计划）",
+  "description": "plan.json。plan_hash 覆盖节点、范围、预算与 worker 版本，不覆盖时间戳；同一输入与版本必须得到同一 plan_hash（FR-032/SC-009）。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "plan_id",
+    "plan_hash",
+    "mode",
+    "granularity",
+    "question_contract",
+    "nodes",
+    "pools",
+    "index_reuse",
+    "estimated",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "pattern": "^spr_" },
+    "plan_id": { "type": "string", "minLength": 3 },
+    "plan_hash": { "type": "string", "pattern": "^[0-9a-f]{16,64}$" },
+    "mode": { "enum": ["scan", "focus", "satellite"] },
+    "granularity": { "enum": ["segment", "3s", "1s", "frame"] },
+    "frame_justification": {
+      "type": ["object", "null"],
+      "required": ["sub_question", "roi", "trigger", "budget_override"],
+      "additionalProperties": false,
+      "properties": {
+        "sub_question": { "type": "string", "minLength": 1 },
+        "roi": { "type": "object" },
+        "trigger": { "type": "string", "minLength": 1 },
+        "budget_override": { "type": "object" },
+        "ablation_ref": { "type": ["string", "null"] }
+      }
+    },
+    "question_contract": {
+      "type": "object",
+      "required": ["question", "question_type", "negation_eligible", "required_coverage"],
+      "additionalProperties": false,
+      "properties": {
+        "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "question_type": { "type": "string", "minLength": 1 },
+        "time_range": {
+          "type": ["object", "null"],
+          "required": ["t0", "t1"],
+          "additionalProperties": false,
+          "properties": {
+            "t0": { "type": "number", "minimum": 0 },
+            "t1": { "type": "number", "minimum": 0 }
+          }
+        },
+        "negation_eligible": { "type": "boolean" },
+        "required_coverage": { "enum": ["fine", "index_only", "unscanned"] }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["node_id", "kind", "scope_kind", "scope"],
+        "additionalProperties": false,
+        "properties": {
+          "node_id": { "type": "string", "minLength": 3 },
+          "parent_id": { "type": ["string", "null"] },
+          "kind": {
+            "enum": ["L0.scan", "index_reuse", "L1.segment", "L2.window", "L3.frame_verify", "measure", "tile.scan", "tile.detect", "merge"]
+          },
+          "scope_kind": { "enum": ["video", "segment", "window", "frame", "tile"] },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "t0": { "type": "number", "minimum": 0 },
+              "t1": { "type": "number", "minimum": 0 },
+              "tile_id": { "type": "string" },
+              "x": { "type": "integer", "minimum": 0 },
+              "y": { "type": "integer", "minimum": 0 },
+              "w": { "type": "integer", "minimum": 1 },
+              "h": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          },
+          "camera_id": { "type": ["string", "null"] },
+          "tile_id": { "type": ["string", "null"] },
+          "worker_id": { "type": ["string", "null"] },
+          "worker_version": { "type": ["string", "null"] },
+          "sub_question": { "type": ["string", "null"] },
+          "roi": { "type": ["object", "null"] },
+          "trigger": { "type": ["string", "null"] },
+          "est_calls": { "type": "integer", "minimum": 0 },
+          "est_cost_usd": { "type": ["number", "null"], "minimum": 0 },
+          "priority": { "type": "number" }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "L3.frame_verify" } }, "required": ["kind"] },
+            "then": {
+              "required": ["sub_question", "roi", "trigger"],
+              "properties": {
+                "sub_question": { "type": "string", "minLength": 1 },
+                "roi": { "type": "object" },
+                "trigger": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "L1.segment" } }, "required": ["kind"] },
+            "then": { "properties": { "scope": { "required": ["t0", "t1"] } } }
+          }
+        ]
+      }
+    },
+    "pools": {
+      "type": "object",
+      "required": ["perception_workers", "vision_workers", "queue_limit"],
+      "additionalProperties": false,
+      "properties": {
+        "perception_workers": { "type": "integer", "minimum": 1 },
+        "vision_workers": { "type": "integer", "minimum": 1 },
+        "queue_limit": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "index_reuse": { "enum": ["reuse", "partial", "off"] },
+    "index_reuse_reason": { "type": ["string", "null"] },
+    "estimated": {
+      "type": "object",
+      "required": ["calls", "input_tokens", "usd", "wall_s", "coverage_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "usd": { "type": ["number", "null"], "minimum": 0 },
+        "wall_s": { "type": "number", "minimum": 0 },
+        "coverage_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "granularity": { "const": "frame" } }, "required": ["granularity"] },
+      "then": { "required": ["frame_justification"], "properties": { "frame_justification": { "type": "object" } } }
+    },
+    {
+      "if": { "properties": { "index_reuse": { "const": "off" } }, "required": ["index_reuse"] },
+      "then": {
+        "required": ["index_reuse_reason"],
+        "properties": { "index_reuse_reason": { "type": "string", "minLength": 1 } }
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>GLB QA</title>
+<style>html,body{margin:0;height:100%;background:#dfe7ef;overflow:hidden}#c{width:100vw;height:100vh;display:block}#hud{position:fixed;left:12px;top:12px;font:12px/1.5 -apple-system;background:#fff;padding:8px 12px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.12)}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head><body><canvas id="c"></canvas><div id="hud">loading...</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const canvas=document.getElementById('c'), hud=document.getElementById('hud');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio)); renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xdfe9f3);
+scene.fog=new THREE.Fog(0xdfe9f3, 500, 1400);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,0.5,4000);
+camera.position.set(260, 210, -320); camera.lookAt(50,0,0);
+const controls=new OrbitControls(camera,canvas); controls.target.set(50,0,0); controls.enableDamping=true; controls.maxPolarAngle=Math.PI*0.49; controls.minDistance=30; controls.maxDistance=1300;
+scene.add(new THREE.HemisphereLight(0xcfe4ff,0x8a765c,1.15));
+const sun=new THREE.DirectionalLight(0xffe2b8,2.2); sun.position.set(300,420,-180); scene.add(sun);
+const fill=new THREE.DirectionalLight(0xbcd4ff,0.5); fill.position.set(-300,200,300); scene.add(fill);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(3000,3000), new THREE.MeshStandardMaterial({color:0xd8d3c8,roughness:1}));
+ground.rotation.x=-Math.PI/2; ground.position.y=-0.1; scene.add(ground);
+new GLTFLoader().load('./assets/model/paris.glb?v=final2', g=>{
+  const root=g.scene; scene.add(root);
+  const box=new THREE.Box3().setFromObject(root); const s=box.getSize(new THREE.Vector3());
+  hud.textContent=`paris.glb?v=final2  size ${s.x.toFixed(0)}×${s.y.toFixed(0)}×${s.z.toFixed(0)} m  ·  camera (260,210,-320) → (50,0,0)`;
+  let meshes=0,tris=0; root.traverse(o=>{if(o.isMesh){meshes++; const idx=o.geometry.index; tris+=(idx?idx.count:o.geometry.attributes.position.count)/3;}});
+  hud.textContent += `  ·  ${meshes} meshes / ${Math.round(tris/1000)}k tris`;
+  console.log('GLB', s.toArray(), meshes, tris);
+}, undefined, e=>{ hud.textContent='LOAD ERROR '+e; console.error(e); });
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+let t=0; (function loop(){requestAnimationFrame(loop); controls.update(); renderer.render(scene,camera); t++; if(t===3) window.__READY__=true;})();
+</script></body></html>

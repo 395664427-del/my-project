@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/006-eval-and-scenario-packs/contracts/eval-run.schema.json",
+  "title": "Panoptes 评测运行产物（eval_run.json）",
+  "type": "object",
+  "required": [
+    "schema_version", "run_id", "created_at", "status", "pack", "pack_status", "gt_version",
+    "config", "repeats", "videos", "metrics", "invalid_predictions", "control",
+    "cost", "latency_s", "warnings", "errors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "run_id": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": ["string", "null"], "format": "date-time" },
+    "status": { "enum": ["running", "complete", "incomplete", "config_failure"] },
+    "pack": { "type": "string", "pattern": "^[a-z0-9_-]+@[0-9]+\\.[0-9]+(\\.[0-9]+)?$" },
+    "pack_status": { "enum": ["draft", "pilot", "evaluated", "unevaluated", "deprecated"] },
+    "gt_version": { "type": ["string", "null"], "pattern": "^gt_v[0-9]+$" },
+    "config": { "$ref": "#/$defs/ConfigFingerprint" },
+    "repeats": { "type": "integer", "minimum": 1 },
+    "videos": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/VideoEval" } },
+    "metrics": { "type": "array", "items": { "$ref": "#/$defs/MetricValue" } },
+    "invalid_predictions": { "type": "integer", "minimum": 0 },
+    "control": { "$ref": "#/$defs/ControlCalibration" },
+    "cost": { "$ref": "#/$defs/Cost" },
+    "latency_s": { "type": "number", "minimum": 0 },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "errors": { "type": "array", "items": { "type": "string" } },
+    "artifacts": { "$ref": "#/$defs/Artifacts" }
+  },
+  "$defs": {
+    "ConfigFingerprint": {
+      "type": "object",
+      "required": ["fingerprint", "snapshot"],
+      "additionalProperties": false,
+      "properties": {
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "snapshot": {
+          "type": "object",
+          "required": ["pack", "gt_version", "plan", "models", "prompts",
+                       "concurrency", "strictness", "repeats", "match_gate_s",
+                       "noise_policy", "environment"],
+          "additionalProperties": false,
+          "properties": {
+            "pack": { "type": "string" },
+            "gt_version": { "type": ["string", "null"] },
+            "plan": {
+              "type": "object",
+              "required": ["window_s", "stride_s", "fps", "width"],
+              "additionalProperties": true
+            },
+            "models": {
+              "type": "object",
+              "required": ["fast", "strong"],
+              "additionalProperties": false,
+              "properties": {
+                "fast": { "type": "string" },
+                "strong": { "type": "string" }
+              }
+            },
+            "prompts": { "type": "array", "items": { "type": "string" } },
+            "concurrency": { "type": "integer", "minimum": 1 },
+            "strictness": { "enum": ["normal", "strict"] },
+            "repeats": { "type": "integer", "minimum": 1 },
+            "match_gate_s": { "type": "number", "exclusiveMinimum": 0 },
+            "noise_policy": { "type": "object", "additionalProperties": true },
+            "environment": {
+              "type": "object",
+              "required": ["python", "platform"],
+              "additionalProperties": true,
+              "properties": {
+                "python": { "type": "string" },
+                "platform": { "type": "string" },
+                "git_commit": { "type": "string" },
+                "host_hash": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Prediction": {
+      "type": "object",
+      "required": ["prediction_id", "event_type_id", "label", "t_start", "t_end",
+                   "evidence_complete", "valid"],
+      "additionalProperties": false,
+      "properties": {
+        "prediction_id": { "type": "string", "minLength": 1 },
+        "video_id": { "type": "string" },
+        "event_type_id": { "type": "string", "minLength": 1 },
+        "primitive": {
+          "enum": ["contact", "fall", "stationary", "intrusion", "direction",
+                   "density", "object_appearance", "fire_water", "occlusion_change"]
+        },
+        "label": { "enum": ["event", "near_miss"] },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "t_contact_est": { "type": ["number", "null"] },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidence_complete": { "type": "boolean" },
+        "valid": { "type": "boolean" },
+        "source_path": { "type": "string" },
+        "limitations": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "MatchPair": {
+      "type": "object",
+      "required": ["gt_id", "prediction_id", "dt_s", "overlap",
+                   "localization_hit", "type_correct", "confusion"],
+      "additionalProperties": false,
+      "properties": {
+        "gt_id": { "type": "string" },
+        "prediction_id": { "type": "string" },
+        "dt_s": { "type": "number", "minimum": 0 },
+        "overlap": { "type": "boolean" },
+        "localization_hit": { "type": "boolean" },
+        "type_correct": { "type": "boolean" },
+        "confusion": { "enum": ["none", "event_to_near_miss", "near_miss_to_event"] }
+      }
+    },
+    "Matching": {
+      "type": "object",
+      "required": ["pairs", "unmatched_gt", "unmatched_event_predictions",
+                   "unmatched_near_miss_predictions", "invalid_predictions", "match_gate_s"],
+      "additionalProperties": false,
+      "properties": {
+        "pairs": { "type": "array", "items": { "$ref": "#/$defs/MatchPair" } },
+        "unmatched_gt": { "type": "array", "items": { "type": "string" } },
+        "unmatched_event_predictions": { "type": "array", "items": { "type": "string" } },
+        "unmatched_near_miss_predictions": { "type": "array", "items": { "type": "string" } },
+        "invalid_predictions": { "type": "array", "items": { "type": "string" } },
+        "match_gate_s": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "MetricValue": {
+      "type": "object",
+      "required": ["key", "value", "unit", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "enum": ["event_recall", "false_events_per_minute", "localization_hit_rate",
+                   "type_accuracy", "calls_per_minute", "tokens_per_minute",
+                   "end_to_end_latency_s", "near_miss_recall", "near_miss_false_per_minute"]
+        },
+        "value": { "type": ["number", "null"] },
+        "unit": { "enum": ["ratio", "per_min", "count", "seconds"] },
+        "status": { "enum": ["ok", "na", "incomplete"] },
+        "numerator": { "type": ["number", "null"] },
+        "denominator": { "type": ["number", "null"] },
+        "repeats": { "type": "array", "items": { "type": "number" } },
+        "median": { "type": ["number", "null"] },
+        "min": { "type": ["number", "null"] },
+        "max": { "type": ["number", "null"] }
+      }
+    },
+    "VideoEval": {
+      "type": "object",
+      "required": ["video", "run_dir", "predictions", "matches", "metrics", "control", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "video": {
+          "type": "object",
+          "required": ["file", "alias", "duration_s"],
+          "additionalProperties": true,
+          "properties": {
+            "file": { "type": "string" },
+            "alias": { "type": "string" },
+            "frames": { "type": "integer" },
+            "fps": { "type": "number" },
+            "duration_s": { "type": "number" },
+            "resolution": { "type": "string" }
+          }
+        },
+        "run_dir": { "type": "string" },
+        "predictions": { "type": "array", "items": { "$ref": "#/$defs/Prediction" } },
+        "matches": { "$ref": "#/$defs/Matching" },
+        "metrics": { "type": "array", "items": { "$ref": "#/$defs/MetricValue" } },
+        "control": { "$ref": "#/$defs/ControlCalibration" },
+        "status": { "enum": ["complete", "failed", "skipped"] },
+        "error": { "type": "string" },
+        "repeats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "ControlCalibration": {
+      "type": "object",
+      "required": ["config_failure", "reasons"],
+      "additionalProperties": false,
+      "properties": {
+        "positive": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        },
+        "negative": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        },
+        "l0_first": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        },
+        "config_failure": { "type": "boolean" },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "Cost": {
+      "type": "object",
+      "required": ["calls", "cached", "input_tokens", "output_tokens",
+                   "calls_per_minute", "tokens_per_minute", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "calls": { "type": "integer", "minimum": 0 },
+        "cached": { "type": "integer", "minimum": 0 },
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "calls_per_minute": { "type": "number", "minimum": 0 },
+        "tokens_per_minute": { "type": "number", "minimum": 0 },
+        "source": { "enum": ["llm_calls", "package", "run_log", "mixed"] }
+      }
+    },
+    "Artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "comparison": { "type": "string" },
+        "log": { "type": "string" }
+      }
+    }
+  }
+}

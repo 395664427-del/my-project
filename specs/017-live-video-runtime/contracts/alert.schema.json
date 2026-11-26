@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/alert.schema.json",
+  "title": "LiveAlert",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["alert_id", "event_id", "severity", "status", "created_at"],
+  "properties": {
+    "alert_id": {"type": "string"},
+    "event_id": {"type": "string"},
+    "camera_id": {"type": "string"},
+    "severity": {"enum": ["high", "medium", "low"]},
+    "status": {"enum": ["open", "acknowledged", "dispatched", "reviewing",
+                        "resolved", "false_positive", "escalated"]},
+    "title_zh": {"type": "string"}, "title_en": {"type": "string"},
+    "assignee": {"type": ["string", "null"]},
+    "acked_at": {"type": ["string", "null"]},
+    "resolved_at": {"type": ["string", "null"]},
+    "false_positive_reason": {"enum": ["same_shape", "legit_semantics", "unclear", "other", null]},
+    "escalated_count": {"type": "integer", "minimum": 0, "default": 0},
+    "created_at": {"type": "string"}
+  }
+}

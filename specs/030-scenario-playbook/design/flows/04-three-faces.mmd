@@ -1,0 +1,48 @@
+---
+title: "04 · 同一 IR 的三种物化：pipeline / workflow / agent，Claim 上限与产物"
+---
+flowchart TB
+  IR["<span style='color:#4FAE96 !important'>●</span> <b>Playbook IR · PackFlow@1</b><br/><span class='nl-meta'>唯一语义源；三面共享 semantic_hash()</span>"]
+  FORK["<span style='color:#5B9BD5 !important'>●</span> <b>fork 同源分发</b><br/><span class='nl-meta'>同一 IR、同一版本、同一证据契约</span>"]
+  CMP["<span style='color:#5B9BD5 !important'>●</span> <b>compile_flow()</b><br/><span class='nl-meta'>拓扑分层 → 执行计划</span>"]
+  INT["<span style='color:#5B9BD5 !important'>●</span> <b>execute_flow()</b><br/><span class='nl-meta'>解释执行 DAG</span>"]
+  POL["<span style='color:#8B7BD8 !important'>●</span> <b>agent_binding</b><br/><span class='nl-meta'>IR → 计划骨架 / 工具白名单</span>"]
+
+  PL["<span style='color:#E892B0 !important'>●</span> <b>pipeline 物化</b><br/><span class='nl-meta'>产物：ExecutionPlan（层/并行/缓存键）<br/>Claim 上限：confirmed（须含 measurement 节点）</span>"]
+  WF["<span style='color:#E892B0 !important'>●</span> <b>workflow 物化</b><br/><span class='nl-meta'>产物：RunTrace（逐节点状态/成本/证据）<br/>Claim 上限：含 measurement 才 confirmed</span>"]
+  AG["<span style='color:#E892B0 !important'>●</span> <b>agent 物化</b><br/><span class='nl-meta'>产物：计划 + deviation + 覆盖声明<br/>Claim 上限：suspected / observation</span>"]
+
+  EVD["<span style='color:#4FAE96 !important'>●</span> <b>证据契约（共用）</b><br/><span class='nl-meta'>claim_kinds / required_evidence / min_coverage / negative_findings</span>"]
+  MERGE["<span style='color:#5B9BD5 !important'>●</span> <b>merge 等价校验</b><br/><span class='nl-meta'>三面语义哈希必须一致（SC-011）</span>"]
+  KEEP["<span style='color:#C9A23A !important'>●</span> <b>冲突并列保留</b><br/><span class='nl-meta'>测量与语义冲突时不覆盖，confirmed 以测量为准（宪法 I）</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>入口/物化　<span style='color:#4FAE96 !important'>●</span>数据/证据　<span style='color:#8B7BD8 !important'>●</span>语义/agent<br/><span style='color:#5B9BD5 !important'>●</span>异步/编译　<span style='color:#C9A23A !important'>●</span>边界　实线 主路径　虚线 证据约束"]
+
+  IR -->|"加载并校验"| FORK
+  FORK -->|"编译"| CMP
+  FORK -->|"解释"| INT
+  FORK -->|"绑定"| POL
+  CMP -->|"确定性执行"| PL
+  INT -->|"逐步解释"| WF
+  POL -->|"有界自主"| AG
+  PL -->|"产出 Claim"| MERGE
+  WF -->|"产出 Claim"| MERGE
+  AG -->|"产出 Claim"| MERGE
+  MERGE -->|"不等价 → 阻断"| KEEP
+  EVD -.->|"覆盖下限"| PL
+  EVD -.->|"覆盖下限"| WF
+  EVD -.->|"只能 suspected"| AG
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class PL,WF,AG entry
+  class IR,EVD measure
+  class POL semantic
+  class FORK,CMP,INT,MERGE async
+  class KEEP boundary
+  class LEG neutral

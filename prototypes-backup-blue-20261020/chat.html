@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="1330" style="width:1440px;height:1330px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes · 对话主控台</title>
+</head>
+<body style="width:1440px;height:1330px;margin:0;padding:0;box-sizing:border-box;background:#F3F5F9;color:#1D2433;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:'tnum','cv11';text-rendering:optimizeLegibility;">
+<main id="canvas-root" style="position:relative;width:1440px;height:1330px;box-sizing:border-box;background:linear-gradient(180deg,#FBFCFE 0%,#F2F4F9 100%);">
+
+  <!-- 顶栏 -->
+  <header style="position:relative;z-index:20;height:56px;background:rgba(255,255,255,.85);backdrop-filter:blur(14px);border-bottom:1px solid rgba(16,24,40,.06);display:flex;align-items:center;padding:0 22px;gap:14px;">
+    <button style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(16,24,40,.07);background:#fff;display:flex;align-items:center;justify-content:center;color:#475467;cursor:pointer;">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="九问百目 Panoptes" style="height:28px;object-fit:contain;">
+    <div style="width:1px;height:20px;background:rgba(16,24,40,.1);"></div>
+    <span style="font-size:13.5px;font-weight:600;color:#344054;" data-i18n="chatTitle">扶梯逆行与人流对冲 · 任务 #A-1024</span>
+    <div style="flex:1;"></div>
+    <button style="height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(10,89,247,.18);background:#fff;color:#0A59F7;font-size:13px;font-weight:500;cursor:pointer;display:flex;align-items:center;gap:7px;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newChat">新建对话</span>
+    </button>
+    <button onclick="toggleLang()" style="height:34px;padding:0 13px;border-radius:9px;border:1px solid rgba(16,24,40,.1);background:#fff;color:#475467;font-size:13px;cursor:pointer;">中文 / EN</button>
+    <div style="width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#0A59F7,#7326FF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;box-shadow:0 6px 14px rgba(10,89,247,.28),inset 0 1px 0 rgba(255,255,255,.28);">J</div>
+  </header>
+
+  <div style="position:relative;z-index:1;display:flex;align-items:stretch;box-sizing:border-box;">
+
+    <!-- 左：会话历史（可隐藏 / 拖拽调宽） -->
+    <aside style="width:248px;flex-shrink:0;border-right:1px solid rgba(16,24,40,.06);background:rgba(255,255,255,.5);display:flex;flex-direction:column;padding:16px 12px;box-sizing:border-box;">
+      <!-- 拖拽把手 -->
+      <div style="position:absolute;right:-3px;top:0;bottom:0;width:6px;cursor:col-resize;display:flex;align-items:center;justify-content:center;">
+        <span style="width:2px;height:44px;border-radius:2px;background:rgba(16,24,40,.12);"></span>
+      </div>
+      <div style="font-size:11.5px;font-weight:600;color:#98A2B3;padding:4px 10px 8px;letter-spacing:.4px;" data-i18n="today">今天</div>
+      <div style="padding:9px 12px;border-radius:11px;background:linear-gradient(90deg,rgba(10,89,247,.09),rgba(10,89,247,.03));color:#0A59F7;font-size:13.5px;font-weight:600;display:flex;flex-direction:column;gap:3px;">
+        <span data-i18n="hCur">扶梯逆行与人流对冲</span>
+        <span style="font-size:11.5px;font-weight:400;color:#6B93E8;" data-i18n="hCurTime">进行中 · 03:12</span>
+      </div>
+      <div style="padding:9px 12px;border-radius:11px;color:#475467;font-size:13.5px;display:flex;flex-direction:column;gap:3px;cursor:pointer;">
+        <span data-i18n="h1">南门通道人流密度巡检</span><span style="font-size:11.5px;color:#98A2B3;" data-i18n="h1t">已完成 · 14:22</span>
+      </div>
+      <div style="padding:9px 12px;border-radius:11px;color:#475467;font-size:13.5px;display:flex;flex-direction:column;gap:3px;cursor:pointer;">
+        <span data-i18n="h2">消防通道占用检测</span><span style="font-size:11.5px;color:#98A2B3;" data-i18n="h2t">已完成 · 09:40</span>
+      </div>
+      <div style="font-size:11.5px;font-weight:600;color:#98A2B3;padding:14px 10px 8px;letter-spacing:.4px;" data-i18n="yesterday">昨天</div>
+      <div style="padding:9px 12px;border-radius:11px;color:#475467;font-size:13.5px;display:flex;flex-direction:column;gap:3px;cursor:pointer;">
+        <span data-i18n="h3">夜间越界区域复扫</span><span style="font-size:11.5px;color:#98A2B3;" data-i18n="h3t">失败 / 降级 · 22:15</span>
+      </div>
+      <div style="padding:9px 12px;border-radius:11px;color:#475467;font-size:13.5px;display:flex;flex-direction:column;gap:3px;cursor:pointer;">
+        <span data-i18n="h4">站台侵限行为扫描</span><span style="font-size:11.5px;color:#98A2B3;" data-i18n="h4t">分析中 · 15:08</span>
+      </div>
+      <div style="flex:1;"></div>
+      <button style="height:40px;border-radius:11px;border:1px dashed rgba(10,89,247,.3);background:rgba(10,89,247,.04);color:#0A59F7;font-size:13.5px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="newChat">新建对话</span>
+      </button>
+    </aside>
+
+    <!-- 中：对话流 -->
+    <section style="flex:1;min-width:0;display:flex;flex-direction:column;padding:22px 34px 0;box-sizing:border-box;">
+      <div style="flex:1;display:flex;flex-direction:column;gap:18px;overflow:visible;">
+
+        <!-- 用户消息 1：上传视频 + 指令 -->
+        <div style="display:flex;justify-content:flex-end;">
+          <div style="max-width:640px;">
+            <div style="background:linear-gradient(135deg,#1466FF,#6A3FF0);border-radius:16px 16px 4px 16px;padding:14px 16px;color:#fff;">
+              <!-- 视频附件卡 -->
+              <div style="display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.14);border-radius:12px;padding:10px;margin-bottom:10px;">
+                <div style="width:64px;height:44px;border-radius:8px;background:linear-gradient(160deg,#0B1B3A,#1E3358);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="rgba(255,255,255,.9)"><path d="M8 5v14l11-7Z"/></svg>
+                </div>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">escalator-2.mp4</div>
+                  <div style="font-size:11.5px;opacity:.8;margin-top:2px;" data-i18n="attMeta">06:04 · 48.2 MB · 待分析</div>
+                </div>
+              </div>
+              <div style="font-size:14px;line-height:1.6;" data-i18n="u1">检查这段扶梯视频，有没有逆行或人流对冲？</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- agent 管线足迹 + 回复 -->
+        <div style="display:flex;gap:12px;max-width:760px;">
+          <div style="width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,#0A59F7,#7326FF);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;line-height:1.7;color:#1D2433;margin-bottom:10px;" data-i18n="a1">已接收视频，正在按扶梯安全场景包逐段分析，管线进度如下：</div>
+            <!-- 管线足迹卡 -->
+            <div style="background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="width:7px;height:7px;border-radius:50%;background:#0A59F7;box-shadow:0 0 0 4px rgba(10,89,247,.12);"></span>
+                <span style="font-size:12.5px;font-weight:600;color:#0A59F7;" data-i18n="pipeline">分析管线 · 进行中</span>
+                <span style="flex:1;"></span>
+                <span style="font-size:11.5px;color:#98A2B3;" data-i18n="pipelineCost">已用 ¥18.6 · 02:41</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;margin-top:12px;">
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#2ED3A0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">✓</span><span style="font-size:10px;color:#179E76;" data-i18n="p0">P0</span></div>
+                <span style="flex:1;height:2px;background:#2ED3A0;border-radius:2px;"></span>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#2ED3A0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">✓</span><span style="font-size:10px;color:#179E76;" data-i18n="p1">P1</span></div>
+                <span style="flex:1;height:2px;background:#2ED3A0;border-radius:2px;"></span>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#2ED3A0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">✓</span><span style="font-size:10px;color:#179E76;" data-i18n="p2">P2</span></div>
+                <span style="flex:1;height:2px;background:#2ED3A0;border-radius:2px;"></span>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#2ED3A0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">✓</span><span style="font-size:10px;color:#179E76;" data-i18n="p3">P3</span></div>
+                <span style="flex:1;height:2px;background:#2ED3A0;border-radius:2px;"></span>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#2ED3A0;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">✓</span><span style="font-size:10px;color:#179E76;" data-i18n="p4">P4</span></div>
+                <span style="flex:1;height:2px;background:linear-gradient(90deg,#2ED3A0,rgba(16,24,40,.1));border-radius:2px;"></span>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#0A59F7;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">5</span><span style="font-size:10px;color:#0A59F7;font-weight:700;" data-i18n="p5">P5</span></div>
+                <span style="flex:1;height:2px;background:rgba(16,24,40,.08);border-radius:2px;"></span>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:3px;"><span style="width:20px;height:20px;border-radius:50%;background:#F4F6FA;color:#98A2B3;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">6</span><span style="font-size:10px;color:#98A2B3;" data-i18n="p6">P6</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 用户多轮补充 -->
+        <div style="display:flex;justify-content:flex-end;">
+          <div style="max-width:640px;background:#EEF2F9;border-radius:16px 16px 4px 16px;padding:12px 16px;font-size:14px;line-height:1.6;color:#1D2433;" data-i18n="u2">重点看东侧入口，正常下行客流可以忽略。</div>
+        </div>
+
+        <!-- agent 结果 + 内嵌事件卡 -->
+        <div style="display:flex;gap:12px;max-width:760px;">
+          <div style="width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,#0A59F7,#7326FF);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;line-height:1.7;color:#1D2433;margin-bottom:12px;" data-i18n="a2">完成 P4 定量验证，发现 1 起候选事件（L4 已完成），证据链如下，可按需打开 AR 工作台查看逐帧与测量曲线：</div>
+            <!-- 事件结果卡 -->
+            <div style="background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="height:22px;padding:0 9px;border-radius:6px;background:#FFECEE;color:#D6454F;font-size:11px;font-weight:800;">P1</span>
+                <span style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="evTitle">扶梯逆行 · 人流对冲</span>
+                <span style="flex:1;"></span>
+                <span style="font-size:11.5px;color:#179E76;background:#E8F7F1;padding:3px 9px;border-radius:6px;font-weight:600;" data-i18n="evDone">证据完整</span>
+              </div>
+              <div style="display:flex;gap:18px;margin-top:12px;font-size:12.5px;color:#667085;flex-wrap:wrap;">
+                <span><span style="color:#98A2B3;" data-i18n="mTime">时间</span> <b style="color:#1D2433;font-weight:600;">03:09–03:15</b></span>
+                <span><span style="color:#98A2B3;" data-i18n="mConf">置信度</span> <b style="color:#1D2433;font-weight:600;">0.91</b></span>
+                <span><span style="color:#98A2B3;" data-i18n="mSubj">涉事实体</span> <b style="color:#1D2433;font-weight:600;" data-i18n="mSubjV">东侧红衣人员</b></span>
+              </div>
+              <p style="font-size:13px;line-height:1.65;color:#475460;margin:12px 0 0;" data-i18n="evSummary">03:12 观测到一名东侧红衣人员逆行进入下行扶梯，与顺行客流形成对冲；相对速度差 1.8 m/s、最小间隙 0.4 m，达到 L4 阈值，建议人工复核。</p>
+              <div style="display:flex;gap:9px;margin-top:14px;flex-wrap:wrap;">
+                <button style="height:36px;padding:0 15px;border-radius:10px;border:none;background:linear-gradient(135deg,#1466FF,#6A3FF0);color:#fff;font-size:13px;font-weight:600;box-shadow:0 6px 16px rgba(20,102,255,.24);cursor:pointer;" data-i18n="openAr">打开 AR 证据工作台</button>
+                <button style="height:36px;padding:0 15px;border-radius:10px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#475467;font-size:13px;font-weight:500;cursor:pointer;" data-i18n="openReport">查看报告</button>
+                <button style="height:36px;padding:0 15px;border-radius:10px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#0A59F7;font-size:13px;font-weight:600;cursor:pointer;" data-i18n="export">导出证据</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- agent 表格产出卡：候选事件对比 -->
+        <div style="display:flex;gap:12px;max-width:760px;">
+          <div style="width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,#0A59F7,#7326FF);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;line-height:1.7;color:#1D2433;margin-bottom:10px;" data-i18n="tableLead">我把本次扫描到的候选事件整理成对比表，可点击表头排序、导出 CSV 或并入报告：</div>
+            <div style="background:#fff;border:1px solid rgba(16,24,40,.06);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+              <div style="display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid rgba(16,24,40,.06);">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0A59F7" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 10v10M15 10v10"/></svg>
+                <span style="font-size:14px;font-weight:700;color:#0E1420;" data-i18n="tableTitle">候选事件对比</span>
+                <span style="font-size:11.5px;color:#98A2B3;" data-i18n="sortHint">点击表头排序</span>
+                <span style="flex:1;"></span>
+                <button style="height:30px;padding:0 12px;border-radius:8px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#475467;font-size:12.5px;font-weight:500;cursor:pointer;display:flex;align-items:center;gap:6px;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg><span data-i18n="exportCsv">导出 CSV</span>
+                </button>
+                <button style="height:30px;padding:0 12px;border-radius:8px;border:none;background:linear-gradient(135deg,#1466FF,#6A3FF0);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;" data-i18n="toReport">并入报告</button>
+              </div>
+              <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                <thead>
+                  <tr style="background:#F7F9FC;">
+                    <th style="text-align:left;padding:11px 16px;font-weight:600;color:#667085;font-size:12px;" data-i18n="colEvent">事件</th>
+                    <th style="text-align:left;padding:11px 12px;font-weight:600;color:#667085;font-size:12px;" data-i18n="colTime">时间窗</th>
+                    <th style="text-align:left;padding:11px 12px;font-weight:600;color:#667085;font-size:12px;" data-i18n="colLevel">严重度</th>
+                    <th style="text-align:right;padding:11px 12px;font-weight:600;color:#667085;font-size:12px;" data-i18n="colConf">置信度</th>
+                    <th style="text-align:left;padding:11px 16px;font-weight:600;color:#667085;font-size:12px;" data-i18n="colAction">建议处置</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style="border-top:1px solid rgba(16,24,40,.05);">
+                    <td style="padding:12px 16px;font-weight:600;color:#1D2433;">扶梯逆行 · 人流对冲</td>
+                    <td style="padding:12px 12px;color:#475467;font-variant-numeric:tabular-nums;">03:09–03:15</td>
+                    <td style="padding:12px 12px;"><span style="height:20px;padding:0 8px;border-radius:6px;background:#FFECEE;color:#D6454F;font-size:11px;font-weight:800;display:inline-block;">P1</span></td>
+                    <td style="padding:12px 12px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;">0.91</td>
+                    <td style="padding:12px 16px;color:#475467;" data-i18n="actReview">建议人工复核</td>
+                  </tr>
+                  <tr style="border-top:1px solid rgba(16,24,40,.05);">
+                    <td style="padding:12px 16px;font-weight:600;color:#1D2433;" data-i18n="row2name">逆行（疑似）</td>
+                    <td style="padding:12px 12px;color:#475467;font-variant-numeric:tabular-nums;">04:52–04:55</td>
+                    <td style="padding:12px 12px;"><span style="height:20px;padding:0 8px;border-radius:6px;background:#FFF4E5;color:#B26A00;font-size:11px;font-weight:800;display:inline-block;">P2</span></td>
+                    <td style="padding:12px 12px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;">0.63</td>
+                    <td style="padding:12px 16px;color:#475467;" data-i18n="actMore">证据不齐 · 待补帧</td>
+                  </tr>
+                  <tr style="border-top:1px solid rgba(16,24,40,.05);">
+                    <td style="padding:12px 16px;font-weight:600;color:#1D2433;" data-i18n="row3name">越界（疑似）</td>
+                    <td style="padding:12px 12px;color:#475467;font-variant-numeric:tabular-nums;">05:18</td>
+                    <td style="padding:12px 12px;"><span style="height:20px;padding:0 8px;border-radius:6px;background:#F4F6FA;color:#98A2B3;font-size:11px;font-weight:800;display:inline-block;">P3</span></td>
+                    <td style="padding:12px 12px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;">0.41</td>
+                    <td style="padding:12px 16px;color:#98A2B3;" data-i18n="actSkip">已跳过 · 证据不足</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div style="padding:9px 16px;border-top:1px solid rgba(16,24,40,.05);font-size:11.5px;color:#98A2B3;" data-i18n="sampleTag">示例数据 · 仅供原型示意，运行时由后端契约填充</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- agent 多轮追问 -->
+        <div style="display:flex;gap:12px;max-width:760px;">
+          <div style="width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,#0A59F7,#7326FF);flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;color:#98A2B3;font-size:12.5px;margin-bottom:8px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5Z"/></svg>
+              <span data-i18n="asking">正在询问用户</span>
+            </div>
+            <div style="font-size:14px;line-height:1.7;color:#1D2433;margin-bottom:10px;" data-i18n="askQ">是否需要把这起 P1 事件导出为证据包，或先标记为人工复核？</div>
+            <div style="display:flex;gap:9px;flex-wrap:wrap;">
+              <span style="height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(10,89,247,.25);background:rgba(10,89,247,.05);color:#0A59F7;font-size:13px;font-weight:600;display:flex;align-items:center;cursor:pointer;" data-i18n="optReview">先标记人工复核</span>
+              <span style="height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#475467;font-size:13px;display:flex;align-items:center;cursor:pointer;" data-i18n="optExport">导出证据包</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部输入框 -->
+      <div style="padding:14px 0 18px;">
+        <div style="background:#fff;border:1px solid rgba(16,24,40,.08);border-radius:18px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.06);padding:14px 16px;">
+          <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <span style="height:28px;padding:0 11px;border-radius:8px;background:#F4F6FA;color:#475467;font-size:12.5px;display:flex;align-items:center;gap:7px;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3Z"/></svg>
+              escalator-2.mp4 <span style="color:#98A2B3;">×</span>
+            </span>
+            <span style="height:28px;padding:0 11px;border-radius:8px;background:rgba(10,89,247,.07);color:#0A59F7;font-size:12.5px;display:flex;align-items:center;gap:7px;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/></svg>
+              <span data-i18n="pack">场景包：扶梯安全 v0.9</span>
+            </span>
+          </div>
+          <div style="font-size:14px;color:#98A2B3;line-height:1.6;min-height:24px;" data-i18n="ph">描述分析需求，可拖入视频 / 图片，或直接提问…</div>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:12px;">
+            <button style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(16,24,40,.1);background:#fff;color:#475467;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <span style="font-size:12.5px;color:#667085;cursor:pointer;" data-i18n="addVideo">上传视频</span>
+            <span style="font-size:12.5px;color:#667085;cursor:pointer;" data-i18n="addImg">上传图片</span>
+            <div style="flex:1;"></div>
+            <button style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(16,24,40,.1);background:#fff;color:#667085;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg>
+            </button>
+            <button style="height:38px;padding:0 20px;border-radius:11px;border:none;background:linear-gradient(135deg,#1466FF,#6A3FF0);color:#fff;font-size:14px;font-weight:600;box-shadow:0 6px 16px rgba(20,102,255,.28),inset 0 1px 0 rgba(255,255,255,.25);cursor:pointer;" data-i18n="send">发送</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div data-canvas-bottom-safe-area="60" style="height:60px;"></div>
+</main>
+
+<script>
+const I18N = {
+  zh: {chatTitle:"扶梯逆行与人流对冲 · 任务 #A-1024",newChat:"新建对话",today:"今天",hCur:"扶梯逆行与人流对冲",hCurTime:"进行中 · 03:12",h1:"南门通道人流密度巡检",h1t:"已完成 · 14:22",h2:"消防通道占用检测",h2t:"已完成 · 09:40",yesterday:"昨天",h3:"夜间越界区域复扫",h3t:"失败 / 降级 · 22:15",h4:"站台侵限行为扫描",h4t:"分析中 · 15:08",attMeta:"06:04 · 48.2 MB · 待分析",u1:"检查这段扶梯视频，有没有逆行或人流对冲？",a1:"已接收视频，正在按扶梯安全场景包逐段分析，管线进度如下：",pipeline:"分析管线 · 进行中",pipelineCost:"已用 ¥18.6 · 02:41",p0:"P0",p1:"P1",p2:"P2",p3:"P3",p4:"P4",p5:"P5",p6:"P6",u2:"重点看东侧入口，正常下行客流可以忽略。",a2:"完成 P4 定量验证，发现 1 起候选事件（L4 已完成），证据链如下，可按需打开 AR 工作台查看逐帧与测量曲线：",evTitle:"扶梯逆行 · 人流对冲",evDone:"证据完整",mTime:"时间",mConf:"置信度",mSubj:"涉事实体",mSubjV:"东侧红衣人员",evSummary:"03:12 观测到一名东侧红衣人员逆行进入下行扶梯，与顺行客流形成对冲；相对速度差 1.8 m/s、最小间隙 0.4 m，达到 L4 阈值，建议人工复核。",openAr:"打开 AR 证据工作台",openReport:"查看报告",export:"导出证据",asking:"正在询问用户",askQ:"是否需要把这起 P1 事件导出为证据包，或先标记为人工复核？",optReview:"先标记人工复核",optExport:"导出证据包",pack:"场景包：扶梯安全 v0.9",ph:"描述分析需求，可拖入视频 / 图片，或直接提问…",addVideo:"上传视频",addImg:"上传图片",send:"发送",tableLead:"我把本次扫描到的候选事件整理成对比表，可点击表头排序、导出 CSV 或并入报告：",tableTitle:"候选事件对比",sortHint:"点击表头排序",exportCsv:"导出 CSV",toReport:"并入报告",colEvent:"事件",colTime:"时间窗",colLevel:"严重度",colConf:"置信度",colAction:"建议处置",actReview:"建议人工复核",actMore:"证据不齐 · 待补帧",actSkip:"已跳过 · 证据不足",row2name:"逆行（疑似）",row3name:"越界（疑似）",sampleTag:"示例数据 · 仅供原型示意，运行时由后端契约填充"},
+  en: {chatTitle:"Escalator contra-flow · Task #A-1024",newChat:"New chat",today:"Today",hCur:"Escalator contra-flow",hCurTime:"Running · 03:12",h1:"South-gate crowd density check",h1t:"Done · 14:22",h2:"Fire-lane occupancy",h2t:"Done · 09:40",yesterday:"Yesterday",h3:"Night boundary re-scan",h3t:"Failed / degraded · 22:15",h4:"Platform intrusion scan",h4t:"Analyzing · 15:08",attMeta:"06:04 · 48.2 MB · pending",u1:"Check this escalator video for contra-flow or crowd conflict.",a1:"Video received; analyzing segment by segment with the escalator safety pack. Pipeline progress:",pipeline:"Pipeline · running",pipelineCost:"¥18.6 used · 02:41",p0:"P0",p1:"P1",p2:"P2",p3:"P3",p4:"P4",p5:"P5",p6:"P6",u2:"Focus on the east entrance; ignore normal down-flow crowd.",a2:"P4 measurement complete: 1 candidate event (L4 done). Evidence below; open the AR workbench for frames and curves on demand.",evTitle:"Escalator contra-flow conflict",evDone:"Evidence complete",mTime:"Time",mConf:"Conf.",mSubj:"Subject",mSubjV:"Red-clothed person east",evSummary:"At 03:12 a red-clothed person entered the downward escalator contra-flow, forming head-on conflict; relative speed 1.8 m/s, min gap 0.4 m reach L4 threshold — recommend human review.",openAr:"Open AR evidence workbench",openReport:"View report",export:"Export evidence",asking:"Asking user",askQ:"Export this P1 event as an evidence pack, or mark for human review first?",optReview:"Mark for review",optExport:"Export evidence pack",pack:"Pack: Escalator safety v0.9",ph:"Describe the request; drag in video / images, or just ask…",addVideo:"Upload video",addImg:"Upload image",send:"Send",tableLead:"Here is the candidate-event comparison table; sort by column header, export CSV, or merge into the report:",tableTitle:"Candidate events",sortHint:"Click header to sort",exportCsv:"Export CSV",toReport:"Merge into report",colEvent:"Event",colTime:"Window",colLevel:"Severity",colConf:"Conf.",colAction:"Suggested action",actReview:"Human review recommended",actMore:"Evidence incomplete · need frames",actSkip:"Skipped · insufficient",row2name:"Contra-flow (suspected)",row3name:"Boundary (suspected)",sampleTag:"Sample data · prototype only; filled from backend at runtime"}
+};
+function setLang(l){document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(I18N[l][k]!==undefined)el.textContent=I18N[l][k];});}
+function toggleLang(){setLang(document.documentElement.lang==='en'?'zh':'en');}
+</script>
+</body>
+</html>

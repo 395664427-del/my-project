@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/044/report-review.schema.json",
+  "title": "ReportReviewSet",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "review_set_id", "rubric_version", "blind_items", "reviews", "adjudications", "source_reveal", "formal_conclusion_allowed"],
+  "properties": {
+    "schema_version": {"const": "044-report-review@1"},
+    "review_set_id": {"type": "string", "minLength": 1},
+    "rubric_version": {"type": "string", "minLength": 8},
+    "blind_items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/BlindItem"}},
+    "reviews": {"type": "array", "items": {"$ref": "#/$defs/Review"}},
+    "adjudications": {"type": "array", "items": {"$ref": "#/$defs/Adjudication"}},
+    "source_reveal": {"type": ["object", "null"], "description": "Allowed only after all required adjudications; mappings are sealed before review."},
+    "formal_conclusion_allowed": {"type": "boolean"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"formal_conclusion_allowed": {"const": true}}},
+      "then": {"properties": {"reviews": {"minItems": 2}, "adjudications": {"minItems": 1}, "source_reveal": {"type": "object"}, "blind_items": {"items": {"properties": {"deidentification_status": {"const": "passed"}}}}}}
+    }
+  ],
+  "$defs": {
+    "BlindItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blind_id", "answer_artifact_sha256", "blind_view_sha256", "deidentification_status", "source_identifier_findings", "sealed_source_mapping_ref"],
+      "properties": {
+        "blind_id": {"type": "string", "minLength": 1},
+        "answer_artifact_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "blind_view_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "deidentification_status": {"enum": ["passed", "failed"]},
+        "source_identifier_findings": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "sealed_source_mapping_ref": {"type": "string", "minLength": 1}
+      }
+    },
+    "Dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["completeness", "evidence", "clarity", "limitations", "delivery", "bilingual", "compliance"],
+      "properties": {
+        "completeness": {"$ref": "#/$defs/Score"},
+        "evidence": {"$ref": "#/$defs/Score"},
+        "clarity": {"$ref": "#/$defs/Score"},
+        "limitations": {"$ref": "#/$defs/Score"},
+        "delivery": {"$ref": "#/$defs/Score"},
+        "bilingual": {"$ref": "#/$defs/Score"},
+        "compliance": {"$ref": "#/$defs/Score"}
+      }
+    },
+    "Score": {
+      "anyOf": [
+        {"type": "integer", "minimum": 1, "maximum": 5},
+        {"type": "string", "enum": ["pass", "fail", "not_run"]},
+        {"type": "null"}
+      ],
+      "description": "Frozen rubric integer level 1–5 or pass/fail/not_run; never inferred from style or length."
+    },
+    "Review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["review_id", "blind_id", "reviewer_id", "dimensions", "created_at", "supersedes"],
+      "properties": {
+        "review_id": {"type": "string", "minLength": 1},
+        "blind_id": {"type": "string", "minLength": 1},
+        "reviewer_id": {"type": "string", "minLength": 1},
+        "dimensions": {"$ref": "#/$defs/Dimensions"},
+        "created_at": {"type": "string", "format": "date-time"},
+        "supersedes": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "Adjudication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adjudication_id", "blind_id", "review_refs", "dimensions", "reason_zh", "reason_en", "adjudicator_id", "created_at"],
+      "properties": {
+        "adjudication_id": {"type": "string", "minLength": 1},
+        "blind_id": {"type": "string", "minLength": 1},
+        "review_refs": {"type": "array", "minItems": 2, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "dimensions": {"$ref": "#/$defs/Dimensions"},
+        "reason_zh": {"type": "string", "minLength": 1},
+        "reason_en": {"type": "string", "minLength": 1},
+        "adjudicator_id": {"type": "string", "minLength": 1},
+        "created_at": {"type": "string", "format": "date-time"}
+      }
+    }
+  }
+}

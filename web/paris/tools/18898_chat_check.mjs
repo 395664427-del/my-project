@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1920,height:1080}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error')||m.text().includes('Content Security'))errs.push(m.text().slice(0,180));});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(8000);
+await page.fill('#cmdInput','现在广场什么情况？哪一路最值得关注？');
+await page.press('#cmdInput','Enter');
+await page.waitForTimeout(9000);
+const r=await page.evaluate(()=>{const l=document.getElementById('agentList');return {using:window.__PARIS__.scene?.getStats?.().usingGlb,model:[...l.querySelectorAll('.msg')].filter(n=>n.querySelector('.src-chip')?.textContent.includes('DeepSeek')).slice(-1).map(n=>n.querySelector('.msg-body')?.innerText.slice(0,300)),errors:window.__PARIS__.getState().errors,sw:document.documentElement.scrollWidth,w:innerWidth};});
+console.log(JSON.stringify(r,null,1).slice(0,1200)); console.log('ERR',errs.slice(0,6));
+await page.screenshot({path:'/tmp/18898_chat.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/evidence-artifact.schema.json",
+  "title": "EvidenceArtifact v1（可回链、可重算的派生证据产物）",
+  "description": "原帧与原始证据不可改写；本对象只描述派生标注层，不构成新的独立 corroboration group。应用层必须另验坐标形状与边界、来源引用、版本链、视频时间和租户权限。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "artifact_id",
+    "artifact_version",
+    "supersedes_artifact_version",
+    "run_id",
+    "plan_version",
+    "source_answer_version",
+    "kind",
+    "video_id",
+    "source_frame_id",
+    "time_s",
+    "time_end_s",
+    "source_observation_ids",
+    "citation_ids",
+    "track_ids",
+    "measurement_ids",
+    "content_url",
+    "source_frame_url",
+    "overlays",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "reasoning.evidence_artifact@1"},
+    "artifact_id": {"type": "string", "minLength": 1},
+    "artifact_version": {"type": "integer", "minimum": 1},
+    "supersedes_artifact_version": {"type": ["integer", "null"], "minimum": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "plan_version": {"type": "string", "minLength": 1},
+    "source_answer_version": {"type": "integer", "minimum": 1},
+    "kind": {
+      "type": "string",
+      "enum": ["annotated_frame", "annotated_clip", "timeline", "data_table", "other"]
+    },
+    "video_id": {"type": "string", "minLength": 1},
+    "source_frame_id": {"type": ["string", "null"], "minLength": 1},
+    "time_s": {"type": "number", "minimum": 0},
+    "time_end_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
+    "source_observation_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "citation_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "track_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "measurement_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "content_url": {
+      "type": "string",
+      "pattern": "^/",
+      "description": "受权相对读取地址；应用层必须拒绝本地路径、父目录、绕权参数和永久签名地址。"
+    },
+    "source_frame_url": {
+      "type": ["string", "null"],
+      "pattern": "^/",
+      "minLength": 1,
+      "description": "授权后的原帧相对读取地址；非帧产物可为 null。"
+    },
+    "overlays": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/overlay"}
+    },
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"required": ["artifact_version"], "properties": {"artifact_version": {"const": 1}}},
+      "then": {"properties": {"supersedes_artifact_version": {"const": null}}}
+    },
+    {
+      "if": {"required": ["artifact_version"], "properties": {"artifact_version": {"minimum": 2}}},
+      "then": {"properties": {"supersedes_artifact_version": {"type": "integer", "minimum": 1}}}
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "annotated_frame"}}},
+      "then": {
+        "properties": {
+          "source_frame_id": {"type": "string", "minLength": 1},
+          "source_frame_url": {"type": "string", "pattern": "^/", "minLength": 1},
+          "time_end_s": {"const": null},
+          "overlays": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/overlay"}}
+        }
+      }
+    },
+    {
+      "if": {"required": ["kind"], "properties": {"kind": {"const": "annotated_clip"}}},
+      "then": {
+        "properties": {
+          "time_end_s": {"type": "number", "exclusiveMinimum": 0},
+          "overlays": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/overlay"}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "overlay": {
+      "type": "object",
+      "required": [
+        "overlay_id",
+        "target_id",
+        "label",
+        "mode",
+        "geometry",
+        "source_observation_ids",
+        "claim_ids"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "overlay_id": {"type": "string", "minLength": 1},
+        "target_id": {"type": ["string", "null"], "minLength": 1},
+        "label": {"$ref": "#/$defs/localizedText"},
+        "mode": {"type": "string", "enum": ["observed", "inferred", "unknown"]},
+        "geometry": {"$ref": "#/$defs/normalizedGeometry"},
+        "source_observation_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "claim_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"required": ["mode"], "properties": {"mode": {"const": "observed"}}},
+          "then": {
+            "properties": {
+              "source_observation_ids": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        },
+        {
+          "if": {"required": ["mode"], "properties": {"mode": {"const": "inferred"}}},
+          "then": {
+            "properties": {
+              "claim_ids": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "normalizedGeometry": {
+      "type": "object",
+      "required": ["shape", "coordinates"],
+      "additionalProperties": false,
+      "properties": {
+        "shape": {"type": "string", "enum": ["bbox", "point", "polyline", "polygon"]},
+        "coordinates": {
+          "type": "array",
+          "minItems": 2,
+          "items": {"type": "number", "minimum": 0, "maximum": 1},
+          "description": "归一化坐标：bbox=[x,y,width,height]；point=[x,y]；polyline/polygon 为扁平点列。应用层按 shape 校验长度、闭合与面积。"
+        }
+      }
+    }
+  }
+}

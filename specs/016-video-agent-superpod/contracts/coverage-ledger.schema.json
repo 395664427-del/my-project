@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/coverage-ledger.schema.json",
+  "title": "CoverageLedger（覆盖账本）",
+  "description": "逐片段/逐窗口/逐 tile/逐机位的覆盖。代数与 012 coverage-report-v2 一致：时间取并集、level 取最弱；否定必须同时具备 negation_eligible 与负发现。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "duration_s",
+    "entries",
+    "evidence_status",
+    "negation_eligible",
+    "negation_reason",
+    "negative_findings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string", "pattern": "^spr_" },
+    "duration_s": { "type": ["number", "null"], "minimum": 0 },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["scope_kind", "scope_id", "camera_id", "level", "frames_seen", "frames_dedup", "max_gap_s"],
+        "additionalProperties": false,
+        "properties": {
+          "scope_kind": { "enum": ["video", "segment", "window", "frame", "tile"] },
+          "scope_id": { "type": "string", "minLength": 1 },
+          "t0": { "type": ["number", "null"], "minimum": 0 },
+          "t1": { "type": ["number", "null"], "minimum": 0 },
+          "tile_id": { "type": ["string", "null"] },
+          "camera_id": { "type": "string", "minLength": 1 },
+          "level": { "enum": ["fine", "index_only", "unscanned"] },
+          "frames_seen": { "type": "integer", "minimum": 0 },
+          "frames_dedup": { "type": "integer", "minimum": 0 },
+          "max_gap_s": { "type": "number", "minimum": 0 },
+          "negative_finding_id": { "type": ["string", "null"] },
+          "sources": { "type": "array", "items": { "type": "string" } }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "level": { "const": "fine" } }, "required": ["level"] },
+            "then": { "properties": { "frames_seen": { "type": "integer", "minimum": 1 } } }
+          },
+          {
+            "if": { "properties": { "level": { "const": "unscanned" } }, "required": ["level"] },
+            "then": { "properties": { "frames_seen": { "const": 0 } } }
+          },
+          {
+            "if": { "properties": { "scope_kind": { "const": "tile" } }, "required": ["scope_kind"] },
+            "then": { "required": ["tile_id"] }
+          }
+        ]
+      }
+    },
+    "evidence_status": {
+      "type": "string",
+      "description": "与 012 同名：槽位证据是否充分；不自动等于 negation_eligible。",
+      "enum": ["pending", "sufficient", "insufficient", "contradicted"]
+    },
+    "negation_eligible": { "type": "boolean" },
+    "negation_reason": {
+      "type": "string",
+      "enum": [
+        "eligible",
+        "not_applicable",
+        "insufficient_fine_coverage",
+        "sampling_gap",
+        "index_stale",
+        "decode_gap",
+        "model_unavailable",
+        "budget_exhausted",
+        "control_invalid",
+        "no_negative_finding"
+      ]
+    },
+    "negative_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "scope_id", "method", "created_at"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "scope_id": { "type": "string", "minLength": 1 },
+          "method": { "type": "string", "minLength": 1 },
+          "coverage_level": { "enum": ["fine", "index_only"] },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "by_camera": {
+      "type": "object",
+      "description": "逐机位汇总；键为 camera_id。不得只给全局百分比。",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["fine_pct", "index_only_pct", "unscanned_pct"],
+        "additionalProperties": false,
+        "properties": {
+          "fine_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+          "index_only_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+          "unscanned_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    "notes_zh": { "type": ["string", "null"] },
+    "notes_en": { "type": ["string", "null"] },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "negation_eligible": { "const": true } }, "required": ["negation_eligible"] },
+      "then": {
+        "properties": { "negation_reason": { "const": "eligible" }, "negative_findings": { "minItems": 1 } },
+        "required": ["negative_findings"]
+      }
+    },
+    {
+      "if": { "properties": { "negation_eligible": { "const": false } }, "required": ["negation_eligible"] },
+      "then": {
+        "properties": {
+          "negation_reason": { "not": { "const": "eligible" } },
+          "negative_findings": { "maxItems": 0 }
+        }
+      }
+    }
+  ]
+}

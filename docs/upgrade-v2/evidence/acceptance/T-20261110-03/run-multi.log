@@ -1,0 +1,67 @@
+W1111 00:08:06.081000 84002 torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+Loading weights:   0%|          | 0/1376 [00:00<?, ?it/s]Loading weights:  79%|███████▉  | 1090/1376 [00:00<00:00, 10897.36it/s]Loading weights: 100%|██████████| 1376/1376 [00:00<00:00, 9861.87it/s] 
+{
+ "case": "multi",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-multi.json",
+ "duration_ms": 93794.2,
+ "status": "degraded",
+ "ladder": "A4",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A4",
+  "executed": "a4_for_each",
+  "reason_code": "multi_video_for_each",
+  "reason": {
+   "zh": "多视频：对每段视频调用同一条 Video Agent Loop，再按三态合并与统一时间线输出。",
+   "en": "Multiple videos: the same Video Agent Loop runs once per video, then results are merged as tri-state with a unified timeline."
+  },
+  "signals": {
+   "intent": "compare",
+   "question_type": "T6",
+   "video_count": 2,
+   "has_index": true,
+   "prompt_requests_depth": false,
+   "vision_available": true
+  }
+ },
+ "checks": {
+  "a4_executed": true,
+  "not_plan_pending": true,
+  "real_executor": true,
+  "children": 2,
+  "children_completed": 2,
+  "children_with_trace": 2,
+  "child_checks": [
+   {
+    "video_id": "v_e1e5e5eb40c13eca",
+    "status": "completed",
+    "tool_calls": 5,
+    "has_coarse": true,
+    "has_locate_or_fine": true,
+    "has_unseen": true,
+    "error_zh": ""
+   },
+   {
+    "video_id": "v_b27051955b5b1a4d",
+    "status": "completed",
+    "tool_calls": 5,
+    "has_coarse": true,
+    "has_locate_or_fine": true,
+    "has_unseen": true,
+    "error_zh": ""
+   }
+  ],
+  "joint_timeline": true,
+  "candidate_links": 6,
+  "merge_tristate": "insufficient_evidence",
+  "lists_unseen": true,
+  "lists_candidate": true,
+  "not_identity": true,
+  "duplicate_media_declared": true,
+  "tool_calls": 10
+ },
+ "result": "passed",
+ "answer_head": "两段视频（共 2 段、85.2s）各自进入同一条 Video Agent Loop（外层 for-each），再做三态合并与统一时间线。\n- v_e1e5e5eb40c13eca：completed；取证 6 次（工具轨迹 5 条）；细看 22.0–30.0s、34.0–42.0s；未看/未细看 0.0–22.0s、30.0–34.0s、42.0–42.6s。\n- v_b27051955b5b1a4d：completed；取证 6 次（工具轨迹 5 条）；细看 20.5–26.5s、27.5–33.5s；未看/未细看 0.0–20.5s、26.5–27.5s、33.5–42.6s。\n联合时间线：4 个实际取证窗口（对齐=unknown）。\n外观相似候选：6 条（v_b27051955b5b1a4d 26.5–29.5s；v_e1e5e5eb40c13eca 26.5–29.5s；v_b27051955b5b1a4d 13.5–16.5s；v_e1e5e5eb40c13eca 13.5–16.5s；v_b27051955b5b1a4d 37.5–40.5s；v_e1e5e5eb40c13eca 37.5–40.5s）。这是检索/外观相似线索，不是同一车辆或身份结论，需人工核对原始片段。\n合并三态：证据不足（一致 0 / 冲突 0 / 证据不足 1）。冲突并列保留，不投票、不平均。\n媒体内容哈希相同：两段是同一素材的副本，外观相似/时间线一致不能作为独立佐证。\n结论：单段观察不能确认是同一辆车或同一对象；本回答不给身份/责任结论，建议人工核对。"
+}

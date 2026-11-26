@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="zh-CN" style="margin:0;padding:0;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes 控制台 · 观演台（在线播放 / AR HUD / 逐帧审讯 / 扫描总览）· 视觉原型</title>
+<!--
+  控制台观演台视觉原型（specs/005-command-center，设计留痕见 design-player.md）
+
+  三个镜头共用**同一个播放器**与**同一条时间轴**，切换镜头不丢进度：
+    ① 播放 · AR HUD   —— 视频上叠加测量图层（框 / 间隙线 / 接触高亮 / 角标 / 疑似标）
+    ② 逐帧审讯        —— 显微镜：逐帧步进 + 胶片条 + 当帧信号读数 + 该帧的窗口口供
+    ③ 扫描总览        —— 广角雷达：L0 曲线 + 扫描窗矩阵 + 梯级升级路径 + 对照窗 + 成本
+
+  数据来源（**每个层都自报家门**，见右上「数据」切换）：
+    · player-package-sample.json    l0 实测（jilin 真实解码，零 token）+ 模型层示例
+    · player-package-real-l0-jilin.json / -truck.json
+                                      panoptes scan 的真实产出（仅 L0，模型层 pending）
+  两包都通过 contracts/player-package.schema.json 校验；示例层在界面上必须显形。
+
+  运行方式（fetch 需要 HTTP，file:// 会被 CORS 拦）：
+      cd <repo> && python3 -m http.server 8000
+      打开 http://127.0.0.1:8000/specs/005-command-center/design/console-player.html
+  数据源：页内「数据源」按钮循环三档（示例 / jilin 实测 / truck 实测），或 ?pkg=<文件名> 指定
+  零构建（宪法技术约束）：无打包、无依赖、无 CDN。
+-->
+<style>
+  :root{
+    --bg:#F7F8FA; --card:#FFFFFF; --hair:#EEF0F4; --hair-strong:#E3E8F2;
+    --ink:#1C1E21; --title:#191919; --muted:#777; --faint:#98A2B3;
+    --blue:#0A59F7; --purple:#7326FF; --grad:linear-gradient(145deg,#0A59F7,#5B4BF0);
+    --danger:#FF6E76; --warn:#FF9900; --ok:#2ED3A0; --agent:#A98CFF;
+    --stage:#0B0D12; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --shadow:0 1px 2px rgba(16,24,40,.03);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:-apple-system,system-ui,'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;
+       -webkit-font-smoothing:antialiased;}
+  .canvas{width:1440px;min-height:900px;margin:0 auto;background:var(--bg);}
+  /* ---------- 顶栏 ---------- */
+  header.top{position:sticky;top:0;z-index:40;height:56px;background:#fff;border-bottom:1px solid var(--hair);
+       display:flex;align-items:center;gap:14px;padding:0 20px;}
+  .brand{height:30px;object-fit:contain;}
+  .crumb{font-size:13px;color:var(--faint);}
+  .crumb b{color:var(--title);font-weight:600;}
+  .spacer{flex:1;}
+  .chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;
+        font-size:12px;border:1px solid var(--hair-strong);background:#fff;color:var(--muted);}
+  .chip .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);}
+  .chip.ok .dot{background:var(--ok);} .chip.warn .dot{background:var(--warn);}
+  .chip.bad .dot{background:var(--danger);} .chip.blue .dot{background:var(--blue);}
+  .chip.sample{border-style:dashed;border-color:var(--warn);color:#B26A00;background:rgba(255,153,0,.07);}
+  .btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--hair-strong);background:#fff;
+       color:var(--muted);font-size:12.5px;cursor:pointer;}
+  .btn:hover{border-color:#D7DEEA;color:var(--ink);}
+  .btn.primary{background:var(--grad);border:none;color:#fff;font-weight:600;
+       box-shadow:0 4px 12px rgba(10,89,247,.25);}
+  .avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(145deg,#0A59F7,#7326FF);
+       color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;}
+  /* ---------- 三栏 ---------- */
+  .row{display:grid;grid-template-columns:214px 1fr 336px;gap:16px;padding:16px 20px 24px;align-items:start;}
+  .card{background:var(--card);border:1px solid var(--hair);border-radius:14px;box-shadow:var(--shadow);}
+  .card .hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;
+       border-bottom:1px solid var(--hair);}
+  .card .hd h3{margin:0;font-size:14px;font-weight:700;color:var(--title);}
+  .card .bd{padding:12px 14px;}
+  .hint{font-size:11.5px;color:var(--faint);line-height:1.6;}
+  /* 左栏事件/候选 */
+  .navitem{padding:10px;border-radius:10px;border:1px solid transparent;cursor:pointer;margin-bottom:8px;}
+  .navitem:hover{background:#FAFBFD;border-color:var(--hair);}
+  .navitem.on{background:rgba(10,89,247,.05);border-color:rgba(10,89,247,.35);}
+  .navitem .t1{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--title);}
+  .navitem .t2{font-size:11.5px;color:var(--muted);margin-top:4px;}
+  .navitem .t3{font-size:11px;color:var(--faint);margin-top:3px;}
+  .pill{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;
+        font-size:10.5px;font-weight:600;border:1px solid transparent;}
+  .pill.red{background:rgba(255,110,118,.12);color:#C63A44;}
+  .pill.amber{background:rgba(255,153,0,.13);color:#B26A00;}
+  .pill.blue{background:rgba(10,89,247,.10);color:#0A59F7;}
+  .pill.grey{background:#F1F3F7;color:#6B7280;}
+  .pill.green{background:rgba(46,211,160,.14);color:#179E76;}
+  .pill.dashed{border-style:dashed;border-color:currentColor;background:transparent;}
+  /* ---------- 播放器 ---------- */
+  .player{display:flex;flex-direction:column;gap:12px;}
+  .stage{position:relative;background:var(--stage);border-radius:14px;overflow:hidden;
+         border:1px solid #1A1F2A;aspect-ratio:16/9;width:100%;}
+  .stage video{width:100%;height:100%;display:block;object-fit:contain;background:#000;}
+  .hud{position:absolute;inset:0;pointer-events:none;}
+  .hud .box{position:absolute;border:1.6px solid;border-radius:3px;}
+  .hud .box.ghost{border-style:dashed;opacity:.55;}
+  .hud .tag{position:absolute;transform:translateY(-100%);margin-top:-3px;padding:1px 6px;border-radius:4px;
+            font-size:11px;font-weight:600;white-space:nowrap;color:#fff;background:rgba(0,0,0,.55);
+            backdrop-filter:blur(2px);}
+  .hud .trail{position:absolute;width:5px;height:5px;border-radius:50%;}
+  .hud .gap{position:absolute;height:0;border-top:2px dashed #FFD666;}
+  .hud .gap .v{position:absolute;left:50%;top:-9px;transform:translate(-50%,-100%);padding:1px 5px;border-radius:4px;
+       font-size:11px;font-family:var(--mono);color:#1A1F2A;background:#FFD666;}
+  .hud .contact{position:absolute;border-radius:50%;border:2px solid var(--danger);
+       box-shadow:0 0 0 6px rgba(255,110,118,.18);}
+  .hud .corner{position:absolute;padding:4px 8px;border-radius:6px;font-family:var(--mono);font-size:11.5px;
+       color:#fff;background:rgba(9,11,16,.72);border:1px solid rgba(255,255,255,.14);}
+  /* 行车记录仪画面自带左上角 OSD（时间日期）与右下角水印，角标刻意避让这两处 */
+  .hud .corner.tl{left:10px;bottom:74px;} .hud .corner.tr{right:10px;top:10px;}
+  .hud .corner.bl{left:10px;bottom:44px;font-family:inherit;}
+  .hud .obadge{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;}
+  .hud .obadge span{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;
+       background:rgba(9,11,16,.78);color:#fff;border:1px solid rgba(255,255,255,.22);}
+  .hud .obadge span.susp{border-style:dashed;border-color:#FFC86B;color:#FFD88F;}
+  .lens-tabs{position:absolute;left:10px;top:44px;display:flex;gap:6px;pointer-events:auto;}
+  .lens-tabs button{height:28px;padding:0 11px;border-radius:8px;border:1px solid rgba(255,255,255,.22);
+       background:rgba(0,0,0,.42);color:rgba(255,255,255,.86);font-size:12px;cursor:pointer;backdrop-filter:blur(3px);}
+  .lens-tabs button.on{background:rgba(10,89,247,.85);border-color:transparent;color:#fff;font-weight:600;}
+  /* transport */
+  .transport{display:flex;align-items:center;gap:8px;padding:10px 12px;}
+  .transport .tc{font-family:var(--mono);font-size:13px;color:var(--title);letter-spacing:.2px;}
+  .transport .sub{font-size:11.5px;color:var(--faint);font-family:var(--mono);}
+  input[type=range]{width:110px;accent-color:var(--blue);}
+  /* 时间轴 */
+  .tlwrap{padding:0 12px 12px;}
+  .tl{position:relative;height:186px;border-radius:10px;background:#FCFCFE;border:1px solid var(--hair);
+      cursor:crosshair;overflow:hidden;}
+  canvas.tlcanvas{position:absolute;inset:0;width:100%;height:100%;}
+  .tllegend{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:11px;color:var(--muted);}
+  .tllegend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;}
+  /* 面板（逐帧 / 扫描） */
+  .panel{display:none;} .panel.on{display:block;}
+  .filmstrip{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;}
+  .thumb{position:relative;background:#0B0D12;border-radius:6px;overflow:hidden;border:1px solid var(--hair-strong);}
+  .thumb canvas{width:100%;display:block;}
+  .thumb.cur{border-color:var(--blue);box-shadow:0 0 0 2px rgba(10,89,247,.25);}
+  .thumb .lbl{position:absolute;left:3px;bottom:2px;font-family:var(--mono);font-size:9.5px;color:#fff;
+      background:rgba(0,0,0,.5);padding:0 3px;border-radius:3px;}
+  .thumb .mk{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;}
+  table.kv{width:100%;border-collapse:collapse;font-size:12px;}
+  table.kv td{padding:6px 4px;border-top:1px solid var(--hair);vertical-align:top;}
+  table.kv tr:first-child td{border-top:none;}
+  table.kv td.k{color:var(--muted);width:42%;}
+  table.kv td.v{color:var(--title);}
+  .mono{font-family:var(--mono);}
+  /* 扫描矩阵 */
+  .scanrow{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center;margin-bottom:6px;}
+  .scanrow .lab{font-size:11.5px;color:var(--muted);text-align:right;}
+  .cells{display:flex;gap:3px;flex-wrap:nowrap;}
+  .cell{flex:1;height:26px;border-radius:5px;border:1px solid var(--hair-strong);background:#F6F7FA;
+        position:relative;cursor:pointer;}
+  .cell.hit{background:rgba(10,89,247,.72);border-color:rgba(10,89,247,.9);}
+  .cell.miss{background:#EDEFF4;border-color:#E3E8F2;}
+  .cell.pf{border-color:var(--warn);border-style:dashed;background:repeating-linear-gradient(45deg,#FFF6E8,#FFF6E8 4px,#FFE7C2 4px,#FFE7C2 8px);}
+  .cell.ctl{background:rgba(46,211,160,.18);border-color:rgba(46,211,160,.6);}
+  .cell.sel{outline:2px solid var(--blue);outline-offset:1px;}
+  .ladder{display:flex;align-items:center;gap:0;margin:6px 0 2px;}
+  .rung{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:52px;}
+  .rung .d{width:14px;height:14px;border-radius:50%;border:2px solid #D5DBE6;background:#fff;}
+  .rung.on .d{border-color:var(--blue);background:var(--blue);box-shadow:0 0 0 4px rgba(10,89,247,.14);}
+  .rung.skip .d{border-color:#E3E8F2;}
+  .rung .n{font-size:11px;font-family:var(--mono);color:var(--faint);}
+  .rung.on .n{color:var(--blue);font-weight:700;}
+  .arrow{flex:1;height:2px;background:#E7EAF1;}
+  .arrow.on{background:linear-gradient(90deg,var(--blue),var(--purple));}
+  /* 右栏证据 */
+  .ev{border:1px solid var(--hair-strong);border-radius:10px;padding:10px;margin-bottom:10px;}
+  .ev h4{margin:0 0 6px;font-size:13px;color:var(--title);}
+  .curve{width:100%;height:64px;display:block;background:#FCFCFE;border:1px solid var(--hair);border-radius:6px;}
+  .layers{display:flex;flex-wrap:wrap;gap:6px;}
+  .notice{margin:0 0 12px;padding:9px 12px;border-radius:10px;font-size:12px;line-height:1.6;
+      border:1px dashed var(--warn);background:rgba(255,153,0,.06);color:#8A5A00;}
+  .notice.bad{border-color:var(--danger);background:rgba(255,110,118,.07);color:#A83640;}
+  .notice.ok{border-color:rgba(46,211,160,.6);background:rgba(46,211,160,.08);color:#12775A;}
+  .kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--hair-strong);border-bottom-width:2px;
+       border-radius:4px;padding:0 4px;color:var(--muted);background:#fff;}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ============ 顶栏 ============ -->
+  <header class="top">
+    <img class="brand" src="../../../docs/branding/assets/light-logo.png" alt="九问百目 Panoptes">
+    <div class="crumb"><b data-i18n="task.title">jilin_tonghua_rear_end.mp4</b>
+      · <span data-i18n="task.sub">分析任务 #A-1042 · 交通 v1.2</span></div>
+    <div class="spacer"></div>
+    <span class="chip blue" id="chipSrc"><span class="dot"></span><span id="srcName">…</span></span>
+    <span class="chip sample" id="chipSample" style="display:none">
+      <span data-i18n="src.sampleTail">模型层为示例数据</span></span>
+    <button class="btn" id="btnSrc" data-i18n="btn.switchSrc">数据源</button>
+    <button class="btn" id="btnMotion" data-i18n="btn.motionOn">动效：开</button>
+    <button class="btn" id="btnLang">中文 / EN</button>
+    <div class="avatar">J</div>
+  </header>
+
+  <div class="row">
+
+    <!-- ============ 左栏：事件 / 候选 ============ -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="hd"><h3 data-i18n="nav.events">事件（按优先级）</h3>
+          <span class="pill grey" id="evCount">0</span></div>
+        <div class="bd" id="navEvents"></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h3 data-i18n="nav.candidates">候选与梯级</h3></div>
+        <div class="bd" id="navCandidates"></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h3 data-i18n="nav.layers">数据层状态</h3></div>
+        <div class="bd"><div class="layers" id="layerChips"></div>
+          <div class="hint" style="margin-top:8px;" data-i18n="nav.layersHint">
+            每层自报状态：实测 / 待执行 / 失败 / 示例。示例层必须显形，不得冒充实测。</div></div>
+      </div>
+    </div>
+
+    <!-- ============ 中栏：播放器 ============ -->
+    <div class="player">
+      <div class="stage">
+        <video id="video" preload="metadata" playsinline></video>
+        <!-- 取帧专用元件：胶片条/缩略图用它解码，**绝不碰主播放器的位置**
+             （实测踩坑：在主 video 上 seek 取帧，会把播放头从 6.2s 拖到 15s） -->
+        <video id="grabber" preload="auto" muted playsinline
+               style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px;"></video>
+        <div class="hud" id="hud"></div>
+        <div class="lens-tabs">
+          <button data-lens="play" class="on" data-i18n="lens.play">① 播放 · AR HUD</button>
+          <button data-lens="frame" data-i18n="lens.frame">② 逐帧审讯</button>
+          <button data-lens="scan" data-i18n="lens.scan">③ 扫描总览</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <!-- transport -->
+        <div class="transport">
+          <button class="btn" id="btnPrevSpike" title="上一突变" data-i18n="tp.prevSpike">⏪ 突变</button>
+          <button class="btn" id="btnPrevCand" title="上一候选/事件" data-i18n="tp.prevEvent">⏮ 事件</button>
+          <button class="btn" id="btnStepBack" data-i18n="tp.stepBack">◀ 帧</button>
+          <button class="btn primary" id="btnPlay" style="min-width:74px;" data-i18n="tp.play">▶ 播放</button>
+          <button class="btn" id="btnStepFwd" data-i18n="tp.stepFwd">帧 ▶</button>
+          <button class="btn" id="btnNextSpike" title="下一突变" data-i18n="tp.nextSpike">⏩ 突变</button>
+          <div class="spacer"></div>
+          <label class="hint" style="display:flex;align-items:center;gap:6px;margin:0;">
+            <span data-i18n="tp.speed">速度</span>
+            <input type="range" id="speed" min="0.25" max="2" step="0.25" value="1">
+            <span class="mono" id="speedVal">1.00×</span>
+          </label>
+          <button class="btn" id="btnHud" data-i18n="tp.hud">HUD：开</button>
+        </div>
+        <div style="height:1px;background:var(--hair);"></div>
+        <!-- 统一时间轴（四层带 + 播放头） -->
+        <div class="tlwrap" style="padding-top:12px;">
+          <div class="tl" id="tl"><canvas class="tlcanvas" id="tlCanvas"></canvas></div>
+          <div class="tllegend">
+            <span><i style="background:rgba(10,89,247,.75)"></i><span data-i18n="lg.hit">窗口：命中</span></span>
+            <span><i style="background:#EDEFF4;border:1px solid #E3E8F2"></i><span data-i18n="lg.miss">窗口：未命中</span></span>
+            <span><i style="background:repeating-linear-gradient(45deg,#FFF6E8,#FFF6E8 3px,#FFE7C2 3px,#FFE7C2 6px);border:1px dashed var(--warn)"></i><span data-i18n="lg.pf">解析失败 ≠ 无异常</span></span>
+            <span><i style="background:rgba(46,211,160,.35);border:1px solid rgba(46,211,160,.6)"></i><span data-i18n="lg.ctl">对照窗</span></span>
+            <span><i style="background:rgba(255,110,118,.2);border:1px solid var(--danger)"></i><span data-i18n="lg.ev">事件级</span></span>
+            <span><i style="background:rgba(255,153,0,.2);border:1px dashed var(--warn)"></i><span data-i18n="lg.nm">险情级 · 虚线=疑似</span></span>
+            <span class="hint" data-i18n="lg.spike">▲ = L0 免费信号突变时刻</span>
+            <span><i style="background:transparent;border-left:2px solid #C63A44;width:0;height:10px;border-radius:0;"></i><span data-i18n="lg.contact">▼ = 接触时刻估计</span></span>
+            <span class="hint" data-i18n="lg.keys">快捷键：空格 播放 · ←/→ 逐帧 · Shift+←/→ 十帧 · 1/2/3 切换镜头 · H 开关 HUD</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ② 逐帧审讯面板 -->
+      <div class="card panel" id="panelFrame">
+        <div class="hd"><h3 data-i18n="fp.title">逐帧审讯 · 显微镜</h3>
+          <span class="hint" data-i18n="fp.hint">胶片条 = 当前帧前后各 4 帧（真实解码取帧）；读数来自观影包曲线</span></div>
+        <div class="bd">
+          <div class="filmstrip" id="filmstrip"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px;">
+            <div>
+              <div class="hint" style="margin-bottom:6px;" data-i18n="fp.readout">当帧读数</div>
+              <table class="kv" id="frameReadout"></table>
+            </div>
+            <div>
+              <div class="hint" style="margin-bottom:6px;" data-i18n="fp.zoom">±3s 曲线（真实逐帧帧差）</div>
+              <canvas class="curve" id="zoomCurve" style="height:120px;"></canvas>
+              <div class="hint" id="zoomNote" style="margin-top:6px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ③ 扫描总览面板 -->
+      <div class="card panel" id="panelScan">
+        <div class="hd"><h3 data-i18n="sp.title">扫描总览 · 广角雷达</h3>
+          <span class="hint" data-i18n="sp.hint">上：L0 免费信号（零 token，全片 100% 覆盖）· 下：模型扫描窗判定矩阵</span></div>
+        <div class="bd">
+          <div class="scanrow"><div class="lab">L0</div>
+            <canvas class="curve" id="scanCurve" style="height:74px;"></canvas></div>
+          <div id="scanGrid"></div>
+          <div class="hint" id="scanSummary" style="margin-top:8px;"></div>
+
+          <div style="border-top:1px solid var(--hair);margin:12px 0;"></div>
+          <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:16px;">
+            <div>
+              <div class="hint" style="margin-bottom:2px;" data-i18n="sp.ladder">注意力梯级（升级必须逐级，不得跳档）</div>
+              <div class="ladder" id="ladder"></div>
+              <div class="hint" id="ladderNote"></div>
+            </div>
+            <div>
+              <div class="hint" style="margin-bottom:6px;" data-i18n="sp.control">对照窗（宪法 Principle VI）</div>
+              <div id="controlBlock"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 右栏：证据 / 成本 ============ -->
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="hd"><h3 data-i18n="ev.title">证据三元组 · 当前时刻</h3>
+          <span class="pill blue" id="evId">—</span></div>
+        <div class="bd" id="evidence"></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h3 data-i18n="cost.title">参数与成本</h3>
+          <span class="pill grey" id="costLayer">—</span></div>
+        <div class="bd" id="costBlock"></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h3 data-i18n="read.title">这样展示的取舍</h3></div>
+        <div class="bd hint" data-i18n="read.body">
+          1）三个镜头共用一条时间轴：切换镜头不丢进度，任何时刻可回看；<br>
+          2）疑似/定型、解析失败、测量缺位、示例层——都在界面上显形，不用颜色掩盖；<br>
+          3）降级只有阶段没有视频时刻，因此只出现在成本区，不画到时间轴上（画上去就是编造）。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="boot" style="padding:0 20px 28px;"></div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================================
+   0. i18n —— 每个可见字符串都必须双份（宪法 Principle IV；FR-046）
+   ========================================================================== */
+const I18N = {
+  zh:{
+    "task.title":"jilin_tonghua_rear_end.mp4","task.sub":"分析任务 #A-1042 · 交通 v1.2",
+    "btn.switchSrc":"数据源","btn.motionOn":"动效：开","btn.motionOff":"动效：关",
+    "src.sampleTail":"模型层为示例数据","src.evalTitle":"示例包（L0 实测 + 模型层示例）","src.realJilin":"实测包 · jilin（仅 L0）","src.realTruck":"实测包 · truck_hood（仅 L0）",
+    "src.realTitle":"实测包（panoptes scan · 仅 L0）",
+    "nav.events":"事件（按优先级）","nav.candidates":"候选与梯级","nav.layers":"数据层状态",
+    "nav.layersHint":"每层自报状态：实测 / 待执行 / 失败 / 示例。示例层必须显形，不得冒充实测。",
+    "nav.noEvents":"本视频暂无事件（或事件层未执行）","nav.notReportable":"证据不完整分区",
+    "nav.noCandidates":"暂无候选",
+    "lens.play":"① 播放 · AR HUD","lens.frame":"② 逐帧审讯","lens.scan":"③ 扫描总览",
+    "tp.prevSpike":"⏪ 突变","tp.prevEvent":"⏮ 事件","tp.stepBack":"◀ 帧","tp.stepFwd":"帧 ▶",
+    "tp.play":"▶ 播放","tp.pause":"⏸ 暂停","tp.nextSpike":"⏩ 突变","tp.speed":"速度","tp.hud":"HUD：开",
+    "tp.hudOff":"HUD：关","tp.frame":"帧","tp.timeBase":"时间基准 = 实测帧数 / fps",
+    "lg.hit":"窗口：命中","lg.miss":"窗口：未命中","lg.pf":"解析失败 ≠ 无异常","lg.ctl":"对照窗",
+    "lg.ev":"事件级","lg.nm":"险情级 · 虚线=疑似","lg.spike":"▲ = L0 免费信号突变时刻","lg.contact":"▼ = 接触时刻估计（来自 L4 间隙归零帧）",
+    "lg.keys":"快捷键：空格 播放 · ←/→ 逐帧 · Shift+←/→ 十帧 · 1/2/3 切换镜头 · H 开关 HUD",
+    "lg.band.l0":"L0 免费信号","lg.band.scan":"扫描窗","lg.band.cand":"候选","lg.band.event":"事件",
+    "fp.title":"逐帧审讯 · 显微镜",
+    "fp.hint":"胶片条 = 当前帧前后各 4 帧（真实解码取帧）；读数来自观影包曲线",
+    "fp.readout":"当帧读数","fp.zoom":"±3s 曲线（真实逐帧帧差）",
+    "fp.fIndex":"帧号","fp.absT":"绝对时刻","fp.diffVal":"帧差原值","fp.diffZ":"稳健 z",
+    "fp.kept":"去冗保留集","fp.inKept":"在保留集（进入模型视野）","fp.notKept":"被去冗丢弃（未进模型视野）",
+    "fp.window":"所属窗口","fp.noWindow":"不在任何窗口内","fp.cand":"所属候选","fp.noCand":"不在候选区间内",
+    "fp.boxes":"当帧目标框","fp.noBoxes":"当前时刻无跟踪框（未做 L4 测量）",
+    "fp.parseFailed":"⚠️ 解析失败——不得读作「未检出」","fp.verdictHit":"命中（有异常）",
+    "fp.verdictMiss":"未命中（判无异常）","fp.verdictNone":"未判定",
+    "fp.cache":"（缓存命中）","fp.zoomNote":"曲线为逐帧原值（未降采样）：拐点即物理突变，先看曲线的形状，再看模型怎么说。",
+    "fp.zoomNoteDs":"曲线为 min/max 包络（已降采样）：桶宽 {b}s，峰值被保留、桶内分布被压缩。",
+    "sp.title":"扫描总览 · 广角雷达",
+    "sp.hint":"上：L0 免费信号（零 token，全片 100% 覆盖）· 下：模型扫描窗判定矩阵",
+    "sp.ladder":"注意力梯级（升级必须逐级，不得跳档）","sp.control":"对照窗（宪法 Principle VI）",
+    "sp.summary":"扫描窗 {n} 个：命中 {h} · 未命中 {m} · 解析失败 {p} · 缓存命中 {c}；L0 覆盖 {cov}s / {dur}s（{pct}%）",
+    "sp.summaryPending":"扫描窗尚未执行（模型层 pending）——下方矩阵为空是「待执行」，不是「没有异常」。",
+    "sp.selectCand":"点左侧候选查看它的梯级路径与测量；当前：{name}",
+    "sp.noCandSel":"未选中候选",
+    "sp.legal":"升级合法性 ✔ 触发器与目标档位一致","sp.illegal":"升级非法 ✘ 触发器与目标档位不一致（实现缺陷）",
+    "sp.trigger":"触发器","sp.target":"目标档位","sp.conf":"置信度","sp.decision":"决策",
+    "sp.reject":"被否：","sp.dynamics":"窗口动态",
+    "sp.negative":"阴性对照 ×{n}","sp.positive":"阳性对照 ×{n}","sp.baseline":"假阳率基线",
+    "sp.pcPassed":"通过（该档配置在本视频有效）","sp.pcFailed":"未通过（配置有效性存疑）","sp.pcNone":"未执行",
+    "sp.ctlInvalid":"⚠️ 阴性对照不足 2 个——本条视频的「未检出」可信度依据缺失",
+    "ev.title":"证据三元组 · 当前时刻","ev.frames":"① 帧序列","ev.measure":"② 测量数值与曲线",
+    "ev.quotes":"③ 模型原话","ev.none":"当前时刻无事件；拖到事件区间或点左侧事件卡查看证据",
+    "ev.confirmed":"已定型","ev.suspected":"疑似（未定型）","ev.limited":"证据不完整，仅在报告「已知局限」中登记",
+    "ev.gap":"终点间隙","ev.impact":"冲击型转折","ev.method":"方法","ev.tContact":"接触时刻",
+    "ev.gapSeries":"间隙-时间曲线（px）","ev.dxSeries":"位移曲线（px）","ev.entities":"涉事实体（方位+颜色+类别）",
+    "ev.range":"区间","ev.severity":"严重度","ev.level":"达到档位","ev.review":"建议人工复核",
+    "cost.title":"参数与成本","cost.calls":"调用","cost.tokens":"输入 token","cost.cache":"缓存命中窗口",
+    "cost.latency":"逐窗时延","cost.degrade":"降级记录","cost.noDegrade":"无降级",
+    "cost.degradeNote":"降级记录只有阶段归属（at_stage），没有视频时刻——因此不画在时间轴上",
+    "cost.budget":"预算","cost.payload":"载荷封顶","cost.floor":"短片额度下限生效",
+    "read.title":"这样展示的取舍",
+    "read.body":"1）三个镜头共用一条时间轴：切换镜头不丢进度，任何时刻可回看；<br>2）疑似/定型、解析失败、测量缺位、示例层——都在界面上显形，不用颜色掩盖；<br>3）降级只有阶段没有视频时刻，因此只出现在成本区，不画到时间轴上（画上去就是编造）。",
+    "msg.loading":"正在载入观影包…",
+    "msg.needHttp":"观影包需要 HTTP 才能读取（fetch 被 file:// 拦住）。请在仓库根目录运行 <span class=\"mono\">python3 -m http.server 8000</span>，再访问 <span class=\"mono\">http://127.0.0.1:8000/specs/005-command-center/design/console-player.html</span>。",
+    "msg.sampleBanner":"当前数据源含 <b>示例层</b>：{n} 层为构造数据（界面已逐层标注）；免费信号层（曲线与突变）为 jilin 实测。",
+    "msg.realBanner":"当前为 panoptes scan 的 <b>实测产出</b>：只有 L0 免费信号层（下方时间轴的曲线与突变）是真实的；模型层如实标为「待执行」——待执行不等于没有异常。jilin 榜首 z=3.84（弱）；truck_hood 榜首 z=41.89 @21.21s，正落在 gt_v2 的撞击窗 20.5-22.0s 内。",
+    "msg.videoFail":"视频文件未能载入（相对路径 ../../../eval/videos/jilin_tonghua_rear_end.mp4）：HUD 与逐帧取帧不可用，时间轴与面板仍按观影包数据渲染。",
+    "state.measured":"实测","state.pending":"待执行","state.skipped":"已跳过","state.failed":"失败","state.sample":"示例",
+    "state.pendingNote":"待执行 = 还没跑，不等于「没有异常」",
+    "layer.l0":"免费信号","layer.sweep":"滑窗初筛","layer.focus":"聚焦审问","layer.measure":"定量测量",
+    "layer.events":"事件定型","layer.control":"对照窗","layer.budget":"成本",
+    "sev.high":"高危","sev.medium":"中危","sev.low":"低危",
+    "i18n.missing":"双语缺翻检测：{n} 项缺少英文文案（界面按产品纪律自检）","i18n.ok":"双语完备（缺翻数 = 0）"
+  },
+  en:{
+    "task.title":"jilin_tonghua_rear_end.mp4","task.sub":"Task #A-1042 · Traffic v1.2",
+    "btn.switchSrc":"Source","btn.motionOn":"Motion: ON","btn.motionOff":"Motion: OFF",
+    "src.sampleTail":"Model layers are sample data","src.evalTitle":"Sample package (real L0 + sample model layers)","src.realJilin":"Measured · jilin (L0 only)","src.realTruck":"Measured · truck_hood (L0 only)",
+    "src.realTitle":"Measured package (panoptes scan · L0 only)",
+    "nav.events":"Events (by priority)","nav.candidates":"Candidates & Ladder","nav.layers":"Layer states",
+    "nav.layersHint":"Each layer reports its own state: measured / pending / failed / sample. Sample must be visible.",
+    "nav.noEvents":"No events (or the event layer did not run)","nav.notReportable":"Incomplete evidence",
+    "nav.noCandidates":"No candidates",
+    "lens.play":"① Play · AR HUD","lens.frame":"② Frame-by-frame","lens.scan":"③ Scan overview",
+    "tp.prevSpike":"⏪ Spike","tp.prevEvent":"⏮ Event","tp.stepBack":"◀ Frame","tp.stepFwd":"Frame ▶",
+    "tp.play":"▶ Play","tp.pause":"⏸ Pause","tp.nextSpike":"Spike ⏩","tp.speed":"Speed","tp.hud":"HUD: ON",
+    "tp.hudOff":"HUD: OFF","tp.frame":"Frame","tp.timeBase":"Time base = decoded frames / fps",
+    "lg.hit":"Window: hit","lg.miss":"Window: miss","lg.pf":"Parse failure ≠ no anomaly","lg.ctl":"Control window",
+    "lg.ev":"Event level","lg.nm":"Near-miss · dashed = suspected","lg.spike":"▲ = L0 free-signal spike","lg.contact":"▼ = estimated contact moment (gap-zero frame)",
+    "lg.keys":"Keys: Space play · ←/→ frame · Shift+←/→ 10 frames · 1/2/3 lens · H toggle HUD",
+    "lg.band.l0":"L0 free signal","lg.band.scan":"Scan windows","lg.band.cand":"Candidates","lg.band.event":"Events",
+    "fp.title":"Frame-by-frame · Microscope",
+    "fp.hint":"Filmstrip = ±4 frames around current (real decode); readouts come from the package curve",
+    "fp.readout":"Current frame","fp.zoom":"±3s curve (real per-frame diff)",
+    "fp.fIndex":"Frame","fp.absT":"Absolute time","fp.diffVal":"Frame diff","fp.diffZ":"Robust z",
+    "fp.kept":"SSIM kept set","fp.inKept":"In kept set (reached the model)","fp.notKept":"Dropped by dedup (never seen)",
+    "fp.window":"Owning window","fp.noWindow":"Not inside any window","fp.cand":"Owning candidate","fp.noCand":"Not inside a candidate",
+    "fp.boxes":"Boxes at this frame","fp.noBoxes":"No tracked boxes at this time (no L4 measurement)",
+    "fp.parseFailed":"⚠️ Parse failure — must not be read as 'no anomaly'","fp.verdictHit":"Hit (anomaly)",
+    "fp.verdictMiss":"Miss (no anomaly)","fp.verdictNone":"Undecided",
+    "fp.cache":"(cache hit)","fp.zoomNote":"Curve is raw per-frame values (not downsampled): read the shape first, then the model.",
+    "fp.zoomNoteDs":"Curve is a min/max envelope (downsampled): bucket {b}s, peaks preserved, in-bucket spread compressed.",
+    "sp.title":"Scan overview · Wide radar",
+    "sp.hint":"Top: L0 free signal (zero token, 100% coverage) · Bottom: model scan-window matrix",
+    "sp.ladder":"Attention ladder (escalate rung by rung)","sp.control":"Control windows (Principle VI)",
+    "sp.summary":"{n} windows: hit {h} · miss {m} · parse-failed {p} · cached {c}; L0 coverage {cov}s / {dur}s ({pct}%)",
+    "sp.summaryPending":"Scan windows not executed yet (model layers pending) — the empty matrix means 'not run', not 'no anomaly'.",
+    "sp.selectCand":"Click a candidate on the left for its ladder path and measurement; current: {name}",
+    "sp.noCandSel":"No candidate selected",
+    "sp.legal":"Escalation legal ✔ trigger matches target rung","sp.illegal":"Escalation illegal ✘ trigger/target mismatch (implementation defect)",
+    "sp.trigger":"Trigger","sp.target":"Target rung","sp.conf":"Confidence","sp.decision":"Decision",
+    "sp.reject":"Rejected: ","sp.dynamics":"Window dynamics",
+    "sp.negative":"Negative controls ×{n}","sp.positive":"Positive control ×{n}","sp.baseline":"False-positive baseline",
+    "sp.pcPassed":"Passed (this config works on this video)","sp.pcFailed":"Failed (config validity in doubt)","sp.pcNone":"Not run",
+    "sp.ctlInvalid":"⚠️ Fewer than 2 negative controls — the basis for a 'nothing found' claim is missing",
+    "ev.title":"Evidence triple · current time","ev.frames":"① Frame sequence","ev.measure":"② Measurements & curves",
+    "ev.quotes":"③ Model quotes","ev.none":"No event at this time; seek into an event or pick one on the left",
+    "ev.confirmed":"Confirmed","ev.suspected":"Suspected (not confirmed)","ev.limited":"Incomplete evidence — registered under Known Limitations only",
+    "ev.gap":"Gap at end","ev.impact":"Impact turn","ev.method":"Method","ev.tContact":"Contact moment",
+    "ev.gapSeries":"Gap over time (px)","ev.dxSeries":"Displacement (px)","ev.entities":"Entities (position + color + class)",
+    "ev.range":"Range","ev.severity":"Severity","ev.level":"Reached rung","ev.review":"Human review suggested",
+    "cost.title":"Parameters & cost","cost.calls":"Calls","cost.tokens":"Input tokens","cost.cache":"Cached windows",
+    "cost.latency":"Per-window latency","cost.degrade":"Degradations","cost.noDegrade":"None",
+    "cost.degradeNote":"Degradations carry a stage (at_stage) but no video timestamp — hence not drawn on the timeline",
+    "cost.budget":"Budget","cost.payload":"payload cap","cost.floor":"Short-clip floor applied",
+    "read.title":"Trade-offs in this presentation",
+    "read.body":"1) Three lenses share one timeline: switching lenses never loses your position;<br>2) Suspected vs confirmed, parse failures, missing measurements, sample layers — all made visible, never hidden by color;<br>3) Degradations have a stage but no video time, so they stay in the cost area and are never drawn on the timeline.",
+    "msg.loading":"Loading player package…",
+    "msg.needHttp":"The player package needs HTTP (fetch is blocked on file://). Run <span class=\"mono\">python3 -m http.server 8000</span> at the repo root, then open <span class=\"mono\">http://127.0.0.1:8000/specs/005-command-center/design/console-player.html</span>.",
+    "msg.sampleBanner":"Current source contains <b>sample layers</b>: {n} layer(s) are constructed data (labelled per layer); the free-signal layer (curve and spikes) is real, measured on jilin.",
+    "msg.realBanner":"This is the <b>measured output</b> of panoptes scan: only the L0 free-signal layer (curve and spikes below) is real; model layers are honestly marked 'pending' — pending is not 'no anomaly'. jilin peaks at z=3.84 (weak); truck_hood peaks at z=41.89 @21.21s, right inside the gt_v2 impact window 20.5-22.0s.",
+    "msg.videoFail":"Video failed to load (relative path ../../../eval/videos/jilin_tonghua_rear_end.mp4): HUD and frame grabbing are unavailable, the timeline and panels still render from the package.",
+    "state.measured":"Measured","state.pending":"Pending","state.skipped":"Skipped","state.failed":"Failed","state.sample":"Sample",
+    "state.pendingNote":"Pending = not run yet, not 'no anomaly'",
+    "layer.l0":"Free signal","layer.sweep":"Coarse sweep","layer.focus":"Focus",
+    "layer.measure":"Measurement","layer.events":"Events","layer.control":"Controls","layer.budget":"Cost",
+    "sev.high":"High","sev.medium":"Medium","sev.low":"Low",
+    "i18n.missing":"Bilingual audit: {n} string(s) missing English","i18n.ok":"Bilingual complete (0 missing)"
+  }
+};
+let LANG = "zh";
+const t = k => (I18N[LANG][k] !== undefined ? I18N[LANG][k] : (I18N.zh[k] || k));
+
+/* ============================================================================
+   1. 状态 —— 单一时间基准 t（秒，绝对视频时间）
+   ========================================================================== */
+const SOURCES = [
+  {file:"player-package-sample.json",          key:"src.evalTitle",  sampleLayers:true },
+  {file:"player-package-real-l0-jilin.json",   key:"src.realJilin",  sampleLayers:false},
+  {file:"player-package-real-l0-truck.json",   key:"src.realTruck",  sampleLayers:false},
+];
+const S = {
+  pkg:null, srcIdx:0, lens:"play", t:0, playing:false,
+  hud:true, motion:!window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  selCand:null, seekGen:0, videoOk:true, seekTarget:null
+};
+/* S.t 是唯一时间基准（master clock）。
+   坑：`timeupdate` 在 seek 完成前会带着**旧值**触发，如果无条件用它回写 S.t，
+   点「跳到突变」会被立刻冲回 0 秒（实测踩到过）。因此显式定位期间挂起回写，
+   等 `seeked` 事件到了再交还控制权。 */
+const $  = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const fmtT = s => { const m=Math.floor(s/60), x=s-m*60; return `${String(m).padStart(2,"0")}:${x.toFixed(2).padStart(5,"0")}`; };
+const fmtMs = s => { const m=Math.floor(s/60), x=s-m*60; return `${String(m).padStart(2,"0")}:${x.toFixed(3).padStart(6,"0")}`; };
+const FPS = () => S.pkg.video.fps;
+const DUR = () => S.pkg.video.duration_s;
+const frameNo = t => Math.round(t*FPS());
+
+/* ============================================================================
+   2. 数据装载（默认示例包；?pkg= 可指到实测包）
+   ========================================================================== */
+boot();
+/* 函数声明（会提升）而不是 const 箭头函数：boot() 在模块顶就被调用，若此处用 const，
+   会在 TDZ 里抛 ReferenceError，且异常被 async 吞掉 → 页面静默空白（实测踩过）。
+   `unhandledrejection` 监听是同一教训的兜底：不许静默失败。 */
+function srcFile(){ return S.srcOverride || SOURCES[S.srcIdx].file; }
+window.addEventListener("unhandledrejection", e=>{
+  const box = document.getElementById("boot");
+  if(!box) return;
+  box.innerHTML = `<div class="notice bad">原型脚本异常（请修复，不要忽略）：${
+    (e.reason && e.reason.message) ? e.reason.message : String(e.reason)}</div>`;
+});
+async function boot(){
+  // `?pkg=` 只在**首次**装载生效：否则按钮切档会被 URL 参数按回去（实测踩过）
+  if(!S.booted){
+    S.booted = true;
+    const q = new URLSearchParams(location.search);
+    if(q.get("pkg")) S.srcOverride = q.get("pkg");
+  }
+  const banner = $("#boot");
+  if(banner) banner.innerHTML = `<div class="notice">${t("msg.loading")}</div>`;
+  try{
+    const r = await fetch(srcFile(), {cache:"no-store"});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    S.pkg = await r.json();
+  }catch(e){
+    $("#boot").innerHTML = `<div class="notice bad">${t("msg.needHttp")}</div>`;
+    return;
+  }
+  // 换数据源＝换视频：两处 src 一起改（取帧元件也必须跟）
+  const v = $("#video"), gb = $("#grabber");
+  if(v.getAttribute("src") !== S.pkg.video.uri){
+    v.src = S.pkg.video.uri; gb.src = S.pkg.video.uri;
+    S.t = 0; S.seekTarget = null;
+  }
+  wire();
+  applyLang();
+  renderAll();
+  auditI18n();
+  $("#boot").innerHTML = "";
+}
+
+/* ============================================================================
+   3. 事件 / 候选导航
+   ========================================================================== */
+function eventsSorted(){
+  const order = {high:0, medium:1, low:2};
+  const labelOrder = {event:0, near_miss:1};
+  return S.pkg.events.slice().sort((a,b)=>
+    (labelOrder[a.label]-labelOrder[b.label]) || (order[a.severity]-order[b.severity]) || (a.t_start-b.t_start));
+}
+function renderNav(){
+  const box = $("#navEvents"); $("#evCount").textContent = S.pkg.events.length;
+  if(!S.pkg.events.length){
+    box.innerHTML = `<div class="hint">${t("nav.noEvents")}</div>`;
+  }else{
+    const rep = new Set(S.pkg.reportable_event_ids);
+    const main = eventsSorted().filter(e=>rep.has(e.event_id));
+    const limited = eventsSorted().filter(e=>!rep.has(e.event_id));
+    const card = e => {
+      const st = e.state==="confirmed"
+        ? `<span class="pill green">${t("ev.confirmed")}</span>`
+        : `<span class="pill amber dashed">${t("ev.suspected")}</span>`;
+      const lv = e.label==="near_miss"
+        ? `<span class="pill amber">${t("lg.nm").split("·")[0].trim()}</span>`
+        : `<span class="pill red">${t("lg.ev")}</span>`;
+      const ent = (e.entities||[]).map(x=>x.desc).join(" · ") || "—";
+      return `<div class="navitem" data-t="${e.t_start}" data-ev="${e.event_id}">
+        <div class="t1">${esc(LANG==="zh"?e.name_zh:e.name_en)} ${lv}</div>
+        <div class="t2">${fmtT(e.t_start)} – ${fmtT(e.t_end)} · ${t("ev.severity")}
+          ${t("sev."+e.severity)} · ${t("sp.conf")} ${e.confidence.toFixed(2)}</div>
+        <div class="t3">${esc(ent)}</div>
+        <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:nowrap;">
+          ${st}<span class="pill grey" title="${t("ev.level")}">${e.reached_level||"—"}</span></div>
+      </div>`;
+    };
+    box.innerHTML = main.map(card).join("") +
+      (limited.length ? `<div class="hint" style="margin:10px 0 6px;color:#B26A00;">${t("nav.notReportable")}</div>` +
+        limited.map(card).join("") : "");
+    box.querySelectorAll(".navitem").forEach(el=>el.onclick=()=>{
+      seek(parseFloat(el.dataset.t)+0.05, {fromNav:true});
+      const ev = S.pkg.events.find(e=>e.event_id===el.dataset.ev);
+      const c = S.pkg.candidates.find(c=>c.t_start===ev.t_start && c.t_end===ev.t_end);
+      if(c) S.selCand = c;
+      renderAll();
+    });
+  }
+  const cb = $("#navCandidates");
+  if(!S.pkg.candidates.length){ cb.innerHTML = `<div class="hint">${t("nav.noCandidates")}</div>`; }
+  else{
+    cb.innerHTML = S.pkg.candidates.map((c,i)=>{
+      const dec = c.decision==="escalate" ? `<span class="pill blue">${c.target_level}</span>`
+        : c.decision==="near_miss" ? `<span class="pill amber">near-miss</span>`
+        : `<span class="pill grey">reject</span>`;
+      return `<div class="navitem" data-i="${i}">
+        <div class="t1">${fmtT(c.t_start)} – ${fmtT(c.t_end)} ${dec}</div>
+        <div class="t2">${c.trigger||"—"} · ${c.source==="model_sweep"?"model":"free-signal"}</div>
+        <div class="t3">${esc((c.dynamics||c.reject_reason||"").slice(0,46))}</div></div>`;
+    }).join("");
+    cb.querySelectorAll(".navitem").forEach(el=>el.onclick=()=>{
+      S.selCand = S.pkg.candidates[parseInt(el.dataset.i,10)];
+      seek(S.selCand.t_start+0.05);
+      if(S.lens==="play") setLens("scan");
+      renderAll();
+    });
+  }
+}
+
+/* ============================================================================
+   4. 层状态 / 成本
+   ========================================================================== */
+function layerChip(kind, st){
+  const cls = {measured:"ok", pending:"warn", skipped:"grey"}[st] || (st==="failed"?"bad":"sample");
+  const dot = `<span class="dot"></span>`;
+  const inner = st==="sample"
+    ? `<span class="chip sample">${dot}<span>${t("layer."+kind)} · ${t("state."+st)}</span></span>`
+    : `<span class="chip ${cls==="grey"?"":cls}">${dot}<span>${t("layer."+kind)} · ${t("state."+st)}</span></span>`;
+  return inner;
+}
+function renderLayers(){
+  $("#layerChips").innerHTML = Object.entries(S.pkg.layers)
+    .map(([k,v])=>layerChip(k, v.state)).join(" ");
+}
+function renderCost(){
+  const b = S.pkg.budget || {};
+  const L = S.pkg.layers.budget || {state:"pending", note:""};
+  $("#costLayer").textContent = t("layer.budget")+" · "+t("state."+L.state);
+  const pct = b.calls_budget ? Math.round(100*b.calls/b.calls_budget) : 0;
+  const tkn = b.token_budget ? Math.round(100*b.input_tokens/b.token_budget) : 0;
+  const lat = (S.pkg.windows||[]).map(w=>w.latency_s||0);
+  const maxLat = Math.max(1, ...lat);
+  $("#costBlock").innerHTML = `
+    <table class="kv">
+      <tr><td class="k">${t("cost.calls")}</td><td class="v mono">${b.calls??0} / ${b.calls_budget??0}（${pct}%）</td></tr>
+      <tr><td class="k">${t("cost.tokens")}</td><td class="v mono">${(b.input_tokens??0).toLocaleString()} / ${(b.token_budget??0).toLocaleString()}（${tkn}%）</td></tr>
+      <tr><td class="k">${t("cost.cache")}</td><td class="v mono">${b.cached_windows??0}</td></tr>
+    </table>
+    <div class="hint" style="margin:10px 0 4px;">${t("cost.latency")}</div>
+    <canvas class="curve" id="latCurve" style="height:44px;"></canvas>
+    <div class="hint" style="margin:10px 0 4px;">${t("cost.degrade")}</div>
+    ${(b.degradations&&b.degradations.length)
+      ? b.degradations.map(d=>`<div style="margin-bottom:4px;">
+          <span class="pill ${d.kind==="payload"?"grey":"amber"}">${d.kind==="payload"?t("cost.payload"):t("cost.budget")}</span>
+          <span class="mono" style="font-size:11.5px;">${d.before} → ${d.after}</span>
+          <div class="hint">${esc(d.at_stage||"")}｜${esc(d.reason||"")}</div></div>`).join("")
+      : `<div class="hint">${t("cost.noDegrade")}</div>`}
+    <div class="hint" style="margin-top:6px;">${t("cost.degradeNote")}</div>
+    ${b.floor_applied?`<div class="notice" style="margin-top:8px;">${t("cost.floor")}：${esc(b.floor_note||"")}</div>`:""}
+    <div class="hint" style="margin-top:8px;">${t("layer.budget")}：${esc(L.note||"")}</div>
+  `;
+  drawBarCurve($("#latCurve"), lat, maxLat);
+}
+function drawBarCurve(cv, vals, max){
+  if(!cv) return;
+  const dpr = window.devicePixelRatio||1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const g = cv.getContext("2d"); g.scale(dpr,dpr); g.clearRect(0,0,w,h);
+  if(!vals.length) return;
+  const bw = w/vals.length;
+  vals.forEach((v,i)=>{
+    const bh = Math.max(1, (v/max)*(h-8));
+    g.fillStyle = v>2 ? "rgba(255,153,0,.7)" : "rgba(10,89,247,.55)";
+    g.fillRect(i*bw+1, h-bh-2, Math.max(1,bw-2), bh);
+  });
+  g.strokeStyle="#E3E8F2"; g.beginPath(); g.moveTo(0,h-1.5); g.lineTo(w,h-1.5); g.stroke();
+}
+
+/* ============================================================================
+   5. 时间轴（四层带 + 播放头）—— 三个镜头共用
+   ========================================================================== */
+const BANDS = [
+  {key:"l0",   y: 8,  h: 46, label:"lg.band.l0"},
+  {key:"scan", y: 62, h: 26, label:"lg.band.scan"},
+  {key:"cand", y: 96, h: 26, label:"lg.band.cand"},
+  {key:"ev",   y:130, h: 30, label:"lg.band.event"}
+];
+function drawTimeline(){
+  const cv = $("#tlCanvas"), dpr = window.devicePixelRatio||1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const X = tt => 8 + (tt/DUR())*(w-16);
+  const band = k => BANDS.find(b=>b.key===k);
+
+  // 带标签
+  g.font = "10px ui-monospace,Menlo,monospace"; g.fillStyle = "#98A2B3"; g.textAlign="left";
+  BANDS.forEach(b=>g.fillText(t(b.label), 0, b.y+9));
+
+  // ① L0：曲线 + 突变
+  const s = S.pkg.signals.find(x=>x.name==="frame_diff");
+  const b0 = band("l0"), y0=b0.y+12, hh=b0.h-14;
+  g.fillStyle = "#FBFCFE"; g.fillRect(8, y0, w-16, hh);
+  if(s){
+    let mx = 0; const push = v => { if(v>mx) mx=v; };
+    if(s.values && s.values.length) s.values.forEach(push);
+    else if(s.envelope){ s.envelope.max.forEach(push); }
+    mx = mx || 1;
+    const px = (i,n) => 8 + (i/Math.max(1,n-1))*(w-16);
+    if(s.values && s.values.length){
+      // 面积
+      g.beginPath(); g.moveTo(px(0,s.values.length), y0+hh);
+      s.values.forEach((v,i)=>g.lineTo(px(i,s.values.length), y0+hh-(v/mx)*hh));
+      g.lineTo(px(s.values.length-1,s.values.length), y0+hh); g.closePath();
+      g.fillStyle = "rgba(10,89,247,.13)"; g.fill();
+      g.beginPath();
+      s.values.forEach((v,i)=>{ const X0=px(i,s.values.length), Y0=y0+hh-(v/mx)*hh; i?g.lineTo(X0,Y0):g.moveTo(X0,Y0); });
+      g.strokeStyle="#0A59F7"; g.lineWidth=1; g.stroke();
+    }else if(s.envelope){
+      const n = s.envelope.max.length;
+      g.fillStyle = "rgba(10,89,247,.18)";
+      for(let i=0;i<n;i++){
+        const x1=px(i,n), x2=px(i+1,n), yA=y0+hh-(s.envelope.max[i]/mx)*hh, yB=y0+hh-(s.envelope.min[i]/mx)*hh;
+        g.fillRect(x1, yA, Math.max(1,x2-x1), Math.max(1,yB-yA));
+      }
+    }
+    // 中位数基线（"这段视频平时有多动"的参考）
+    const med = (()=>{ const arr = s.values&&s.values.length? s.values : (s.envelope? s.envelope.max : []); if(!arr.length) return null;
+      const a = arr.slice().sort((x,y)=>x-y); return a[Math.floor(a.length/2)]; })();
+    if(med!=null){ const yy = y0+hh-(med/mx)*hh; g.strokeStyle="#C7CDD8"; g.setLineDash([3,3]);
+      g.beginPath(); g.moveTo(8,yy); g.lineTo(w-8,yy); g.stroke(); g.setLineDash([]); }
+  }
+  S.pkg.spikes.forEach(sp=>{
+    const x = X(sp.t_s); g.strokeStyle="#0A59F7"; g.lineWidth=1;
+    g.beginPath(); g.moveTo(x, y0+hh); g.lineTo(x, y0+hh-7); g.stroke();
+    g.beginPath(); g.moveTo(x-3,y0+hh-7); g.lineTo(x+3,y0+hh-7); g.lineTo(x,y0+hh-1); g.closePath();
+    g.fillStyle="#0A59F7"; g.fill();
+  });
+
+  // ② 扫描窗
+  const b1 = band("scan");
+  g.fillStyle="#F6F7FA"; g.fillRect(8, b1.y+2, w-16, b1.h-6);
+  S.pkg.windows.forEach(win=>{
+    const x1=X(win.t_start), x2=X(win.t_end);
+    if(win.control_role){ // 对照窗画在扫描带下方的细条里
+      g.fillStyle="rgba(46,211,160,.35)"; g.fillRect(x1, b1.y+b1.h-9, x2-x1, 5);
+      return;
+    }
+    if(win.parse_failed){
+      g.fillStyle="#FFF1D8"; g.fillRect(x1, b1.y+2, x2-x1, b1.h-6);
+      g.strokeStyle="#FF9900"; g.setLineDash([2,2]); g.strokeRect(x1+.5, b1.y+2.5, Math.max(1,x2-x1-1), b1.h-7); g.setLineDash([]);
+      return;
+    }
+    g.fillStyle = win.verdict===true ? "rgba(10,89,247,.72)" : "#EDEFF4";
+    g.fillRect(x1+.5, b1.y+2, Math.max(1,x2-x1-1), b1.h-6);
+  });
+  g.font="9.5px ui-monospace,Menlo,monospace"; g.fillStyle="#8D949E"; g.textAlign="center";
+  S.pkg.windows.forEach(win=>{
+    const x=(X(win.t_start)+X(win.t_end))/2;
+    if(win.from_cache) g.fillText("缓", x, b1.y+b1.h-11);
+  });
+
+  // ③ 候选（含级别）
+  const b2 = band("cand");
+  S.pkg.candidates.forEach(c=>{
+    const x1=X(c.t_start), x2=X(c.t_end);
+    const col = c.decision==="escalate" ? "#0A59F7" : c.decision==="near_miss" ? "#FF9900" : "#98A2B3";
+    g.fillStyle = c.decision==="reject" ? "#F1F3F7" : (c.decision==="escalate" ? "rgba(10,89,247,.14)" : "rgba(255,153,0,.14)");
+    g.fillRect(x1, b2.y+2, Math.max(1,x2-x1), b2.h-6);
+    g.strokeStyle=col; g.lineWidth=1; g.strokeRect(x1+.5, b2.y+2.5, Math.max(1,x2-x1-1), b2.h-7);
+    g.fillStyle=col; g.font="9.5px ui-monospace,Menlo,monospace"; g.textAlign="left";
+    const tag = c.decision==="reject" ? "reject" : (c.target_level||"");
+    g.fillText(tag, x1+3, b2.y+b2.h-11);
+    if(S.selCand===c){ g.strokeStyle="#0A59F7"; g.lineWidth=2; g.strokeRect(x1-1.5, b2.y+.5, Math.max(1,x2-x1+2), b2.h-5); }
+  });
+
+  // ④ 事件（实线=定型 / 虚线=疑似；红=事件级 / 橙=险情级）
+  const b3 = band("ev");
+  S.pkg.events.forEach(e=>{
+    const x1=X(e.t_start), x2=X(e.t_end);
+    const col = e.label==="near_miss" ? "#FF9900" : "#FF6E76";
+    g.fillStyle = e.label==="near_miss" ? "rgba(255,153,0,.14)" : "rgba(255,110,118,.14)";
+    g.fillRect(x1, b3.y+2, Math.max(1,x2-x1), b3.h-6);
+    g.strokeStyle=col; g.lineWidth=1.4; g.setLineDash(e.state==="suspected" ? [4,3] : []);
+    g.strokeRect(x1+.5, b3.y+2.5, Math.max(1,x2-x1-1), b3.h-7); g.setLineDash([]);
+    if(e.t_contact_est!=null){
+      const xc=X(e.t_contact_est);
+      g.strokeStyle="#C63A44"; g.lineWidth=1.4;
+      g.beginPath(); g.moveTo(xc, b3.y+3); g.lineTo(xc, b3.y+b3.h-5); g.stroke();
+      g.fillStyle="#C63A44";
+      g.beginPath(); g.moveTo(xc-4, b3.y+b3.h); g.lineTo(xc+4, b3.y+b3.h); g.lineTo(xc, b3.y+b3.h-6); g.closePath(); g.fill();
+    }
+    g.fillStyle=col; g.font="9.5px ui-monospace,Menlo,monospace"; g.textAlign="left";
+    g.fillText((LANG==="zh"?e.name_zh:e.name_en).slice(0,7), x1+3, b3.y+11);
+  });
+
+  // 播放头
+  const xp = X(S.t);
+  g.strokeStyle="#191919"; g.lineWidth=1.4; g.beginPath(); g.moveTo(xp, 4); g.lineTo(xp, 168); g.stroke();
+  g.fillStyle="#191919"; g.beginPath(); g.moveTo(xp-4,4); g.lineTo(xp+4,4); g.lineTo(xp,10); g.closePath(); g.fill();
+  // 刻度
+  g.font="9.5px ui-monospace,Menlo,monospace"; g.fillStyle="#98A2B3"; g.textAlign="center";
+  // 刻度间隔按画布宽度自适应（短片用 2s 会糊成一片）：至少 52px 一格
+  const nLabels = Math.max(2, Math.floor((w-16)/52));
+  const raw = DUR()/nLabels;
+  const steps = [1,2,5,10,15,30,60,120,300];
+  const stepS = steps.find(x=>x>=raw) || 600;
+  for(let tt=0; tt<=DUR(); tt+=stepS) g.fillText(fmtT(tt), clamp(X(tt), 18, w-18), 180);
+}
+$("#tl").addEventListener("click", ev=>{
+  const r = $("#tl").getBoundingClientRect();
+  const f = clamp((ev.clientX-r.left-8)/(r.width-16), 0, 1);
+  seek(f*DUR());
+});
+let dragging=false;
+$("#tl").addEventListener("pointerdown", ()=>{dragging=true;});
+window.addEventListener("pointerup", ()=>{dragging=false;});
+$("#tl").addEventListener("pointermove", ev=>{ if(!dragging) return;
+  const r = $("#tl").getBoundingClientRect();
+  const f = clamp((ev.clientX-r.left-8)/(r.width-16), 0, 1); seek(f*DUR());
+});
+
+/* ============================================================================
+   6. AR HUD —— 视频上的测量图层
+   ========================================================================== */
+function entitiesAt(tt){
+  const out=[];
+  S.pkg.events.forEach(e=>{
+    if(tt < e.t_start-0.05 || tt > e.t_end+0.05) return;
+    (e.entities||[]).forEach(ent=>{
+      const rows = ent.bbox_track||[]; if(!rows.length) return;
+      // bbox_track 是 [t,x,y,w,h] 绝对时刻序列：按最近时刻取框，容差 = 行间隔×0.75
+      const sp = rows.length>1 ? (rows[rows.length-1][0]-rows[0][0])/(rows.length-1) : 0.04;
+      let best=null, bd=1e9;
+      rows.forEach(r=>{ const d=Math.abs(r[0]-tt); if(d<bd){bd=d;best=r;} });
+      if(!best || bd > Math.max(0.05, sp*0.75)) return;
+      out.push({ev:e, ent, box:best, role:ent.role, desc:ent.desc, rows});
+    });
+  });
+  return out;
+}
+function renderHud(){
+  const hud = $("#hud"); const v = $("#video");
+  if(!S.hud || !S.videoOk){ hud.innerHTML=""; return; }
+  const vw = v.videoWidth||S.pkg.video.width, vh = v.videoHeight||S.pkg.video.height;
+  const cr = v.getBoundingClientRect(), sr = $(".stage").getBoundingClientRect();
+  // object-fit: contain → 计算画面在舞台里的实际矩形
+  const scale = Math.min(sr.width/vw, sr.height/vh);
+  const dw = vw*scale, dh = vh*scale, ox = (sr.width-dw)/2, oy = (sr.height-dh)/2;
+  const P = (x,y)=>[ox+x*scale, oy+y*scale];
+  const colorFor = i => i===0 ? "#57B3FF" : "#B99CFF";
+  const items = entitiesAt(S.t);
+  let html = "";
+  items.forEach((it,i)=>{
+    const [x,y,w,h] = it.box.slice(1);
+    const [X,Y] = P(x,y), [X2,Y2] = P(x+w, y+h);
+    const col = colorFor(i%2);
+    html += `<div class="box" style="left:${X}px;top:${Y}px;width:${X2-X}px;height:${Y2-Y}px;border-color:${col};"></div>`;
+    html += `<div class="tag" style="left:${X}px;top:${Y}px;color:${col};background:rgba(0,0,0,.6);">${esc(it.role)} · ${esc(it.desc)}</div>`;
+    // 尾迹（最近 2.5s 质心，渐隐）
+    const fps = 1/Math.max(0.001, (it.rows.length>1? (it.rows[it.rows.length-1][0]-it.rows[0][0])/(it.rows.length-1):0.04));
+    const nTrail = Math.min(24, it.rows.length);
+    for(let k=1;k<=nTrail;k++){
+      const idx = it.rows.findIndex(r=>r[0]>=S.t);
+      const j = (idx<0? it.rows.length-1 : idx) - k;
+      if(j<0) break;
+      const r = it.rows[j], [cx,cy] = P(r[1]+r[3]/2, r[2]+r[4]/2);
+      const op = (1-k/nTrail)*0.5;
+      html += `<div class="trail" style="left:${cx-2.5}px;top:${cy-2.5}px;background:${col};opacity:${op.toFixed(2)};"></div>`;
+    }
+  });
+  // 间隙线：同一事件的两个框之间
+  const byEv = {};
+  items.forEach(it=>{ (byEv[it.ev.event_id] ||= []).push(it); });
+  Object.entries(byEv).forEach(([id, arr])=>{
+    if(arr.length<2) return;
+    const a=arr[0].box, b=arr[1].box;
+    const ca = P(a[1]+a[3]/2, a[2]+a[4]/2), cb = P(b[1]+b[3]/2, b[2]+b[4]/2);
+    const [x1,y1] = [ca[0], ca[1]], [x2,y2] = [cb[0], cb[1]];
+    const len = Math.hypot(x2-x1, y2-y1), ang = Math.atan2(y2-y1, x2-x1)*180/Math.PI;
+    const gap = measureGapAt(id);
+    html += `<div class="gap" style="left:${x1}px;top:${y1}px;width:${len}px;transform:rotate(${ang}deg);transform-origin:0 0;">
+      ${gap!=null?`<span class="v">gap ${gap.toFixed(1)}px</span>`:""}</div>`;
+    // 接触高亮
+    const ev = arr[0].ev;
+    if(ev.t_contact_est!=null && Math.abs(S.t-ev.t_contact_est)<=0.35){
+      const [cx,cy] = P((a[1]+b[1])/2+60, (a[2]+b[2])/2+60);
+      html += `<div class="contact" style="left:${cx-30}px;top:${cy-30}px;width:60px;height:60px;"></div>`;
+    }
+  });
+  // 角标：绝对时间 / 帧号 / 档位 / 状态 / 实体清单
+  const cur = items[0];
+  html += `<div class="corner tl">t=${fmtMs(S.t)}  frame ${frameNo(S.t)} / ${S.pkg.video.n_frames}  @${S.pkg.video.fps}fps</div>`;
+  html += `<div class="corner tr">${S.pkg.scenario_pack||""} · ${S.pkg.video.width}×${S.pkg.video.height}
+      ${S.pkg.video.below_720p?" · <span style='color:#FFC86B'>低于 720p</span>":""}</div>`;
+  if(cur){
+    html += `<div class="corner bl">${esc(cur.ev.entities.map(e=>e.desc).join("  |  "))}</div>`;
+    html += `<div class="obadge">
+      <span>${esc(LANG==="zh"?cur.ev.name_zh:cur.ev.name_en)}</span>
+      <span>${cur.ev.reached_level||""}</span>
+      <span class="${cur.ev.state==="suspected"?"susp":""}">${cur.ev.state==="suspected"?t("ev.suspected"):t("ev.confirmed")}</span></div>`;
+  }else{
+    html += `<div class="obadge"><span>${t("ev.none")}</span></div>`;
+  }
+  hud.innerHTML = html;
+}
+function measureGapAt(eventId){
+  const m = S.pkg.measurements.find(m=>m.event_id===eventId && m.gap_series);
+  if(!m) return null;
+  const s = m.gap_series;
+  if(s.values && s.values.length){
+    const i = Math.round((S.t - s.t_start_s)/s.t_step_s);
+    return (i>=0 && i<s.values.length) ? s.values[i] : null;
+  }
+  if(s.envelope){
+    const i = Math.floor((S.t - s.t_start_s)/s.envelope.bucket_s);
+    return (i>=0 && i<s.envelope.max.length) ? s.envelope.max[i] : null;
+  }
+  return null;
+}
+
+/* ============================================================================
+   7. 逐帧审讯
+   ========================================================================== */
+function renderFramePanel(){
+  const f = frameNo(S.t), s = S.pkg.signals.find(x=>x.name==="frame_diff");
+  // 胶片条
+  const wrap = $("#filmstrip"); wrap.innerHTML="";
+  const offs = [-4,-3,-2,-1,0,1,2,3,4];
+  offs.forEach(o=>{
+    const fi = clamp(f+o, 0, S.pkg.video.n_frames-1);
+    const el = document.createElement("div");
+    el.className = "thumb" + (o===0?" cur":"");
+    el.innerHTML = `<canvas width="128" height="72"></canvas>
+      <span class="lbl">${fi} · ${(fi/FPS()).toFixed(2)}s</span>`;
+    const near = S.pkg.spikes.find(sp=>Math.abs(sp.frame_index-fi)<=0);
+    if(near) el.innerHTML += `<span class="mk" style="background:#0A59F7"></span>`;
+    else if((S.pkg.kept_frames.indices||[]).includes(fi)) el.innerHTML += `<span class="mk" style="background:#2ED3A0"></span>`;
+    wrap.appendChild(el);
+    queueThumb(el.querySelector("canvas"), fi);
+  });
+  // 读数
+  const v = s && s.values && s.values.length ? s.values[clamp(Math.round((S.t - s.t_start_s)/s.t_step_s),0,s.values.length-1)] : null;
+  const med = (()=>{ const a=(s?.values||[]).slice().sort((x,y)=>x-y); return a.length? a[Math.floor(a.length/2)] : 0; })();
+  const z = v!=null && med ? ((v-med)/Math.max(1e-6, medStd(s))) : null;
+  const win = S.pkg.windows.find(w=>!w.control_role && S.t>=w.t_start && S.t<w.t_end);
+  const cnd = S.pkg.candidates.find(c=>S.t>=c.t_start && S.t<c.t_end);
+  const kept = (S.pkg.kept_frames.indices||[]).includes(f);
+  const items = entitiesAt(S.t);
+  const rows = [
+    [t("fp.fIndex"), `${f} / ${S.pkg.video.n_frames}`],
+    [t("fp.absT"), `${fmtMs(S.t)}（= ${f} / ${FPS()} fps）`],
+    [t("fp.diffVal"), v!=null? v.toFixed(3) : "—"],
+    [t("fp.diffZ"), z!=null? `${z>=0?"+":""}${z.toFixed(2)} σ（稳健）` : "—"],
+    [t("fp.kept"), kept? `<span style="color:#179E76">${t("fp.inKept")}</span>` : `<span style="color:#8D949E">${t("fp.notKept")}</span>`]
+  ];
+  if(win){
+    const vd = win.parse_failed ? `<span style="color:#B26A00">${t("fp.parseFailed")}</span>`
+      : win.verdict===true ? t("fp.verdictHit") : win.verdict===false ? t("fp.verdictMiss") : t("fp.verdictNone");
+    rows.push([t("fp.window"), `${fmtT(win.t_start)}–${fmtT(win.t_end)} · ${vd}${win.from_cache?" "+t("fp.cache"):""}
+      <div class="hint" style="margin-top:4px;">${esc((win.text||"").slice(0,60))}</div>`]);
+  }else rows.push([t("fp.window"), t("fp.noWindow")]);
+  if(cnd) rows.push([t("fp.cand"), `${fmtT(cnd.t_start)}–${fmtT(cnd.t_end)} · ${cnd.decision} · ${cnd.target_level||""}`]);
+  else rows.push([t("fp.cand"), t("fp.noCand")]);
+  rows.push([t("fp.boxes"), items.length
+    ? items.map(it=>`<span class="mono">${esc(it.role)} [${it.box.slice(1).map(x=>x.toFixed(0)).join(",")}]</span>`).join("<br>")
+    : t("fp.noBoxes")]);
+  $("#frameReadout").innerHTML = rows.map(([k,v2])=>`<tr><td class="k">${k}</td><td class="v">${v2}</td></tr>`).join("");
+  // 放大曲线
+  drawZoomCurve(s);
+}
+function medStd(s){
+  if(!s || !s.values || !s.values.length) return 1;
+  const med = s.values.slice().sort((a,b)=>a-b)[Math.floor(s.values.length/2)];
+  const dev = s.values.map(v=>Math.abs(v-med)).sort((a,b)=>a-b);
+  const mad = dev[Math.floor(dev.length/2)];
+  return Math.max(1e-6, 1.4826*mad);
+}
+function drawZoomCurve(s){
+  const cv = $("#zoomCurve"); const w=cv.clientWidth, h=cv.clientHeight, dpr=window.devicePixelRatio||1;
+  cv.width=w*dpr; cv.height=h*dpr; const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+  const a=S.t-3, b=S.t+3;
+  g.strokeStyle="#EEF0F4"; for(let k=0;k<=6;k++){ const y=8+k*(h-20)/6; g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke(); }
+  if(!s) return;
+  let mx=1; const seg=[];
+  if(s.values && s.values.length){
+    const i0=Math.max(0, Math.floor((a - s.t_start_s)/s.t_step_s)), i1=Math.min(s.values.length-1, Math.ceil((b - s.t_start_s)/s.t_step_s));
+    for(let i=i0;i<=i1;i++){ seg.push([s.t_start_s+i*s.t_step_s, s.values[i]]); mx=Math.max(mx, s.values[i]); }
+  }
+  const X = tt => ((tt-a)/(b-a))*w, Y = v => 8 + (1 - v/mx)*(h-20);
+  g.beginPath(); seg.forEach(([tt,v],i)=>{ i?g.lineTo(X(tt),Y(v)):g.moveTo(X(tt),Y(v)); });
+  g.strokeStyle="#0A59F7"; g.lineWidth=1.4; g.stroke();
+  // 突变标记
+  S.pkg.spikes.forEach(sp=>{ if(sp.t_s<a||sp.t_s>b) return;
+    g.fillStyle="#0A59F7"; g.beginPath(); g.arc(X(sp.t_s), Y(Math.max(mx*0.06,0)), 3, 0, Math.PI*2); g.fill();
+    g.font="9.5px ui-monospace,Menlo,monospace"; g.fillText(`▲ z=${sp.strength.toFixed(1)}`, X(sp.t_s)+4, 18); });
+  // 播放头
+  g.strokeStyle="#191919"; g.beginPath(); g.moveTo(X(S.t),0); g.lineTo(X(S.t),h); g.stroke();
+  g.font="10px ui-monospace,Menlo,monospace"; g.fillStyle="#777";
+  g.fillText(fmtT(a), 2, h-3); g.fillText(fmtT(b), w-46, h-3);
+  $("#zoomNote").textContent = s.downsampled
+    ? t("fp.zoomNoteDs").replace("{b}", (s.envelope?.bucket_s||0).toFixed(2))
+    : t("fp.zoomNote");
+}
+let grabBusy = Promise.resolve();
+async function queueThumb(cv, fi){
+  if(!S.videoOk) return;
+  const g0 = ++S.seekGen;
+  // 串行化：同一个取帧元件上并发 seek 会互相踩（后一次 seek 取消前一次）
+  grabBusy = grabBusy.then(async ()=>{
+    if(g0 !== S.seekGen) return;
+    const v = $("#grabber");
+    try{
+      if(v.readyState < 1) await new Promise(r=>{ v.addEventListener("loadedmetadata", r, {once:true}); setTimeout(r, 800); });
+      v.currentTime = (fi+0.5)/FPS();
+      await new Promise(res=>{ const d=()=>{v.removeEventListener("seeked",d); res();};
+        v.addEventListener("seeked", d, {once:true}); setTimeout(res, 500); });
+      if(g0 !== S.seekGen) return;
+      const g = cv.getContext("2d");
+      g.drawImage(v, 0, 0, cv.width, cv.height);
+      g.fillStyle="rgba(0,0,0,.35)"; g.fillRect(0,0,cv.width,12);
+    }catch(e){}
+  });
+  return grabBusy;
+}
+
+/* ============================================================================
+   8. 扫描总览
+   ========================================================================== */
+function renderScanPanel(){
+  // L0 曲线（近景：整片）
+  const s = S.pkg.signals.find(x=>x.name==="frame_diff");
+  const cv = $("#scanCurve"); const w=cv.clientWidth, h=cv.clientHeight, dpr=window.devicePixelRatio||1;
+  cv.width=w*dpr; cv.height=h*dpr; const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  if(s){
+    const vals = s.values && s.values.length ? s.values : (s.envelope? s.envelope.max : []);
+    const mx = Math.max(1, ...vals);
+    const X = i => (i/Math.max(1, vals.length-1))*w, Y = v => h-4 - (1 - v/mx)*(h-12);
+    g.beginPath(); vals.forEach((v,i)=>{ i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v)); });
+    g.strokeStyle="#0A59F7"; g.lineWidth=1; g.stroke();
+    S.pkg.spikes.forEach(sp=>{
+      const i = s.values? Math.round((sp.t_s - s.t_start_s)/s.t_step_s) : Math.round((sp.t_s-s.t_start_s)/(s.envelope?.bucket_s||1));
+      const x = X(i); g.strokeStyle="#0A59F7"; g.beginPath(); g.moveTo(x,4); g.lineTo(x,h-4); g.stroke();
+    });
+  }
+  // 矩阵：一行=扫描窗；每格=一个窗（判定着色）
+  const grid = $("#scanGrid"); grid.innerHTML="";
+  const wins = S.pkg.windows;
+  if(!wins.length){
+    grid.innerHTML = `<div class="notice">${t("sp.summaryPending")}</div>`;
+  }else{
+    const row = document.createElement("div"); row.className="scanrow";
+    row.innerHTML = `<div class="lab">${t("lg.band.scan")}</div><div class="cells" id="cells"></div>`;
+    grid.appendChild(row);
+    const cells = row.querySelector("#cells");
+    wins.forEach(w=>{
+      const c = document.createElement("div");
+      c.className = "cell " + (w.control_role? "ctl" : w.parse_failed? "pf" : w.verdict===true? "hit" : "miss");
+      c.title = `${fmtT(w.t_start)}–${fmtT(w.t_end)}\n${w.verdict===true?"hit":w.verdict===false?"miss":"parse_failed"} · ${w.latency_s}s · ${w.input_tokens} tok · ${w.prompt_version}${w.control_role?`\ncontrol:${w.control_role}`:""}`;
+      c.onclick = ()=>{ seek(w.t_start+0.05); S.selWin=w; };
+      if(S.selWin===w) c.classList.add("sel");
+      cells.appendChild(c);
+    });
+    // 时间刻度（与时间轴同源）
+    const sc = document.createElement("div"); sc.className="scanrow";
+    sc.innerHTML = `<div class="lab hint mono">${DUR().toFixed(1)}s</div>
+      <div class="cells" style="justify-content:space-between;">
+        ${wins.filter((_,i)=>i%5===0).map(w=>`<span class="hint mono">${w.t_start.toFixed(0)}s</span>`).join("")}</div>`;
+    grid.appendChild(sc);
+  }
+  // 汇总
+  const nHit = wins.filter(w=>!w.control_role && w.verdict===true).length;
+  const nMiss = wins.filter(w=>!w.control_role && w.verdict===false).length;
+  const nPf = wins.filter(w=>w.parse_failed).length;
+  const nC = wins.filter(w=>w.from_cache).length;
+  const l0 = S.pkg.layers.l0;
+  $("#scanSummary").innerHTML = wins.length
+    ? t("sp.summary").replace("{n}",wins.length).replace("{h}",nHit).replace("{m}",nMiss)
+        .replace("{p}",nPf).replace("{c}",nC).replace("{cov}", (S.pkg.signals[0]? S.pkg.video.duration_s.toFixed(1):"—"))
+        .replace("{dur}", DUR().toFixed(1)).replace("{pct}", "100")
+    : t("sp.summaryPending");
+  // 梯级
+  const LADDER = ["L0","L1","L2","L3a","L3b","L3c","L4"];
+  const c = S.selCand || S.pkg.candidates.toSorted?.((a,b)=>a.t_start-b.t_start)[0] || S.pkg.candidates[0];
+  S.selCand = c || null;
+  const reached = c && c.target_level ? Math.max(1, LADDER.indexOf(c.target_level)) : 1;
+  const reachedPath = c ? LADDER.slice(0, reached+1) : ["L0","L1"];
+  $("#ladder").innerHTML = LADDER.map((r,i)=>{
+    const on = reachedPath.includes(r);
+    const cls = on ? "rung on" : "rung";
+    return `<div class="${cls}"><div class="d"></div><div class="n">${r}</div></div>`
+      + (i<LADDER.length-1 ? `<div class="arrow ${on && reachedPath.includes(LADDER[i+1])?"on":""}"></div>` : "");
+  }).join("");
+  const TRIG = {gap_approaching_zero:"L3a", overlap_ambiguity:"L3c", small_target_crowded:"L3c",
+    signal_disagreement:"L2", low_confidence:"L2", parse_failed:"L2", entity_unclear:"L2",
+    artifact_suspected:"L0", user_strictness:"L2"};
+  if(c){
+    const legal = !c.trigger || TRIG[c.trigger]===c.target_level;
+    $("#ladderNote").innerHTML = `${t("sp.selectCand").replace("{name}", `${fmtT(c.t_start)}–${fmtT(c.t_end)}`)}<br>
+      ${t("sp.trigger")}：<span class="mono">${c.trigger||"—"}</span> ·
+      ${t("sp.target")}：<span class="mono">${c.target_level||"—"}</span> ·
+      ${t("sp.conf")}：<span class="mono">${c.confidence!=null? c.confidence.toFixed(2):"—"}</span><br>
+      <span style="color:${legal?"#179E76":"#C63A44"}">${legal?t("sp.legal"):t("sp.illegal")}</span>
+      ${c.reject_reason? `<br>${t("sp.reject")}${esc(c.reject_reason)}`:""}
+      ${c.dynamics? `<br>${t("sp.dynamics")}：${esc(c.dynamics)}`:""}`;
+  }else $("#ladderNote").textContent = t("sp.noCandSel");
+  // 对照窗
+  const ctl = S.pkg.control || {};
+  const neg = (ctl.windows||[]).filter(w=>w.control_role==="negative").length;
+  const pos = (ctl.windows||[]).filter(w=>w.control_role==="positive").length;
+  $("#controlBlock").innerHTML = `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+      <span class="pill ${neg>=2?"green":"amber"}">${t("sp.negative").replace("{n}",neg)}</span>
+      <span class="pill ${pos?"blue":"grey"}">${t("sp.positive").replace("{n}",pos)}</span>
+      <span class="pill grey">${t("sp.baseline")} ${(ctl.false_positive_baseline??0).toFixed(2)}</span></div>
+    <div class="hint">${ctl.positive_control_passed==null? t("sp.pcNone") : (ctl.positive_control_passed? "✔ "+t("sp.pcPassed") : "✘ "+t("sp.pcFailed"))}</div>
+    <div class="hint" style="margin-top:4px;">${esc(ctl.positive_control_note||"")}</div>
+    ${neg<2? `<div class="notice bad" style="margin-top:8px;">${t("sp.ctlInvalid")}</div>`:""}
+    ${(ctl.notes||[]).map(n=>`<div class="hint" style="margin-top:4px;">${esc(n)}</div>`).join("")}
+  `;
+}
+
+/* ============================================================================
+   9. 证据栏（三元组）
+   ========================================================================== */
+function renderEvidence(){
+  const ev = S.pkg.events.find(e=>S.t>=e.t_start-0.2 && S.t<=e.t_end+0.2);
+  const box = $("#evidence");
+  if(!ev){ $("#evId").textContent="—"; box.innerHTML=`<div class="hint">${t("ev.none")}</div>`; return; }
+  $("#evId").textContent = ev.event_id;
+  const m = S.pkg.measurements.find(x=>x.event_id===ev.event_id);
+  const textured = ev.state==="confirmed"
+    ? `<span class="pill green">${t("ev.confirmed")}</span>` : `<span class="pill amber dashed">${t("ev.suspected")}</span>`;
+  const rep = S.pkg.reportable_event_ids.includes(ev.event_id);
+  box.innerHTML = `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+      ${textured}
+      <span class="pill ${ev.label==="near_miss"?"amber":"red"}">${ev.label==="near_miss"?t("lg.nm").split("·")[0].trim():t("lg.ev")}</span>
+      <span class="pill grey">${t("sev."+ev.severity)}</span>
+      <span class="pill blue">${ev.reached_level||"—"}</span>
+      ${rep? "": `<span class="pill amber">${t("ev.limited")}</span>`}
+    </div>
+    <table class="kv">
+      <tr><td class="k">${t("ev.range")}</td><td class="v mono">${fmtT(ev.t_start)} – ${fmtT(ev.t_end)}</td></tr>
+      ${ev.t_contact_est!=null?`<tr><td class="k">${t("ev.tContact")}</td><td class="v mono">${fmtMs(ev.t_contact_est)}</td></tr>`:""}
+      <tr><td class="k">${t("ev.severity")}</td><td class="v">${t("sev."+ev.severity)} · ${t("ev.review")}</td></tr>
+    </table>
+    <div class="hint" style="margin:10px 0 4px;">${t("ev.frames")}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      ${(ev.evidence.frames||[]).length? ev.evidence.frames.map(f=>`<span class="pill blue mono">${esc(f.split("/").pop())}</span>`).join("")
+        : `<span class="pill amber dashed">frames 缺失</span>`}
+    </div>
+    <div class="hint" style="margin:10px 0 4px;">${t("ev.measure")}</div>
+    ${ev.evidence.measurement ? `
+      <table class="kv">
+        <tr><td class="k">${t("ev.method")}</td><td class="v mono" style="font-size:11px;">${esc(ev.evidence.measurement.method)}</td></tr>
+        <tr><td class="k">verdict</td><td class="v mono">${ev.evidence.measurement.verdict}</td></tr>
+        <tr><td class="k">${t("ev.gap")}</td><td class="v mono">${ev.evidence.measurement.gap_px_end!=null? ev.evidence.measurement.gap_px_end.toFixed(1)+" px":"—"}</td></tr>
+        <tr><td class="k">${t("ev.impact")}</td><td class="v mono">${ev.evidence.measurement.impact_detected?"是":"否"}</td></tr>
+      </table>` : `<div class="notice">measurement 缺失——本事件只能保持「疑似」，不得定型（宪法 Principle I）</div>`}
+    ${m && m.gap_series ? `<div class="hint" style="margin:8px 0 4px;">${t("ev.gapSeries")}</div>
+       <canvas class="curve" id="gapCurve"></canvas>` : ""}
+    ${m && m.dx_series ? `<div class="hint" style="margin:8px 0 4px;">${t("ev.dxSeries")}</div>
+       <canvas class="curve" id="dxCurve"></canvas>` : ""}
+    <div class="hint" style="margin:10px 0 4px;">${t("ev.entities")}</div>
+    <div>${(ev.entities||[]).length? ev.entities.map(e=>`<div class="hint" style="margin-bottom:3px;">
+        <span class="mono">${esc(e.role)}</span> ${esc(e.desc)}
+        ${(e.bbox_track||[]).length? `<span class="hint">（框轨迹 ${e.bbox_track.length} 帧）</span>`:"<span class='pill amber dashed'>无框轨迹</span>"}</div>`).join("")
+      : `<div class="hint">—</div>`}</div>
+    <div class="hint" style="margin:10px 0 4px;">${t("ev.quotes")}</div>
+    ${(ev.evidence.model_quotes||[]).length? ev.evidence.model_quotes.map(q=>`<div class="hint">「${esc(q)}」</div>`).join("")
+      : `<div class="notice">model_quotes 缺失</div>`}
+    ${(ev.limitations||[]).length? `<div class="hint" style="margin-top:10px;">⚠️ ${ev.limitations.map(esc).join("<br>⚠️ ")}</div>`:""}
+  `;
+  if(m && m.gap_series) drawSeries($("#gapCurve"), m.gap_series, "#FF9900");
+  if(m && m.dx_series)  drawSeries($("#dxCurve"),  m.dx_series,  "#0A59F7");
+}
+function drawSeries(cv, s, color){
+  if(!cv) return;
+  const w=cv.clientWidth, h=cv.clientHeight, dpr=window.devicePixelRatio||1;
+  cv.width=w*dpr; cv.height=h*dpr; const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+  const vals = s.values && s.values.length ? s.values : (s.envelope? s.envelope.max : []);
+  if(!vals.length) return;
+  const mx = Math.max(...vals)||1, n=vals.length;
+  const X = i => (i/Math.max(1,n-1))*w, Y = v => h-3 - (v/mx)*(h-8);
+  g.beginPath(); vals.forEach((v,i)=>{ i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v)); });
+  g.strokeStyle=color; g.lineWidth=1.4; g.stroke();
+  // 播放头
+  const i = Math.round((S.t - s.t_start_s)/s.t_step_s);
+  if(i>=0 && i<n){ g.strokeStyle="#191919"; g.beginPath(); g.moveTo(X(i),0); g.lineTo(X(i),h); g.stroke();
+    g.fillStyle=color; g.beginPath(); g.arc(X(i),Y(vals[i]),3,0,Math.PI*2); g.fill();
+    g.font="9.5px ui-monospace,Menlo,monospace"; g.fillStyle="#777";
+    g.fillText(vals[i].toFixed(1), 3, 10); }
+}
+
+/* ============================================================================
+   10. 交互
+   ========================================================================== */
+function seek(tt){
+  S.t = clamp(tt, 0, DUR());
+  const v = $("#video");
+  if(S.videoOk && v.readyState >= 1){
+    S.seekTarget = S.t;
+    try{ v.currentTime = S.t; }catch(e){ S.seekTarget = null; }
+  }
+  renderTime();
+}
+function stepFrames(n){
+  const v = $("#video");
+  if(S.videoOk && !v.paused) v.pause();   // 逐帧必须静止，否则读数跟不上画面
+  seek((frameNo(S.t)+n+0.5)/FPS());       // 落在帧中心，避免边界帧抖动
+}
+function setLens(l){
+  S.lens = l;
+  $$(".lens-tabs button").forEach(b=>b.classList.toggle("on", b.dataset.lens===l));
+  $("#panelFrame").classList.toggle("on", l==="frame");
+  $("#panelScan").classList.toggle("on", l==="scan");
+  if(l==="frame" && !$("#video").paused) togglePlay();
+  renderAll();
+}
+function togglePlay(){
+  const v = $("#video");
+  if(!S.videoOk) return;
+  if(v.paused){ v.play().catch(()=>{}); } else { v.pause(); }
+}
+function renderTime(){
+  const v = $("#video");
+  $("#btnPlay").textContent = v.paused ? t("tp.play") : t("tp.pause");
+  drawTimeline();
+  renderHud();
+  renderEvidence();
+  if(S.lens==="frame") renderFramePanel();
+  if(S.lens==="scan")  renderScanPanel();
+}
+function renderAll(){
+  renderNav(); renderLayers(); renderCost(); renderTime();
+  const cur = SOURCES[S.srcIdx];
+  $("#chipSrc").querySelector("#srcName").textContent =
+    S.srcOverride ? S.srcOverride : t(cur.key);
+  const nSample = Object.values(S.pkg.layers).filter(l=>l.state==="sample").length;
+  $("#chipSample").style.display = nSample? "" : "none";
+  const hasSample = nSample > 0;
+  const banner = hasSample ? t("msg.sampleBanner").replace("{n}", nSample) : t("msg.realBanner");
+  $("#boot").innerHTML = `<div class="notice ${hasSample?"":"ok"}">${banner}</div>`
+    + (S.videoOk? "" : `<div class="notice bad">${t("msg.videoFail")}</div>`);
+}
+function wire(){
+  const v = $("#video");
+  v.addEventListener("loadedmetadata", ()=>{ S.videoOk=true; renderTime(); });
+  v.addEventListener("error", ()=>{ S.videoOk=false; renderAll(); });
+  v.addEventListener("timeupdate", ()=>{
+    if(S.seekTarget !== null) return;                 // 定位中：以 S.t 为准
+    if(Math.abs(v.currentTime - S.t) < 0.02) return;   // 无变化不必重绘
+    S.t = clamp(v.currentTime, 0, DUR()); renderTime();
+  });
+  v.addEventListener("seeked", ()=>{ S.seekTarget = null; renderTime(); });
+  v.addEventListener("play", ()=>$("#btnPlay").textContent=t("tp.pause"));
+  v.addEventListener("pause", ()=>$("#btnPlay").textContent=t("tp.play"));
+  $("#btnPlay").onclick = togglePlay;
+  $("#btnStepBack").onclick = ()=>stepFrames(-1);
+  $("#btnStepFwd").onclick  = ()=>stepFrames(+1);
+  $("#btnPrevSpike").onclick = ()=>{ const l=S.pkg.spikes.filter(s=>s.t_s<S.t-0.05); if(l.length) seek(l[l.length-1].t_s); };
+  $("#btnNextSpike").onclick = ()=>{ const n=S.pkg.spikes.find(s=>s.t_s>S.t+0.05); if(n) seek(n.t_s); };
+  $("#btnPrevCand").onclick  = ()=>{ const l=S.pkg.events.filter(e=>e.t_start<S.t-0.05); if(l.length) seek(l[l.length-1].t_start+0.05); };
+  $("#btnHud").onclick = ()=>{ S.hud=!S.hud; $("#btnHud").textContent = S.hud? t("tp.hud") : t("tp.hudOff"); renderHud(); };
+  $("#btnMotion").onclick = ()=>{ S.motion=!S.motion;
+    document.documentElement.style.setProperty("--motion", S.motion?"":"none");
+    $$("*").forEach(el=>el.style.transition = S.motion? "" : "none");
+    $("#btnMotion").textContent = S.motion? t("btn.motionOn") : t("btn.motionOff"); };
+  $("#speed").oninput = e=>{ v.playbackRate = parseFloat(e.target.value); $("#speedVal").textContent = parseFloat(e.target.value).toFixed(2)+"×"; };
+  $("#btnLang").onclick = ()=>{ LANG = LANG==="zh"?"en":"zh"; document.documentElement.lang = LANG==="zh"?"zh-CN":"en"; applyLang(); renderAll(); };
+  // 数据源循环：示例 → jilin 实测 → truck 实测 → 回到示例（同一个播放器，换包即换片子）
+  $("#btnSrc").onclick = ()=>{
+    S.srcOverride = null;
+    S.srcIdx = (S.srcIdx + 1) % SOURCES.length;
+    boot();
+  };
+  $$(".lens-tabs button").forEach(b=>b.onclick=()=>setLens(b.dataset.lens));
+  window.addEventListener("keydown", e=>{
+    if(e.target.tagName==="INPUT") return;
+    if(e.code==="Space"){ e.preventDefault(); togglePlay(); }
+    else if(e.key==="ArrowLeft")  stepFrames(e.shiftKey?-10:-1);
+    else if(e.key==="ArrowRight") stepFrames(e.shiftKey?10:1);
+    else if(e.key==="1") setLens("play"); else if(e.key==="2") setLens("frame"); else if(e.key==="3") setLens("scan");
+    else if(e.key==="h"||e.key==="H") $("#btnHud").click();
+  });
+  window.addEventListener("resize", ()=>{ drawTimeline(); renderHud(); });
+}
+function applyLang(){
+  // 文案里含 <b>/<br> 等内联标签，因此用 innerHTML；这些串全部来自本文件的字典，不来自数据。
+  $$("[data-i18n]").forEach(el=>{ const k=el.getAttribute("data-i18n"); el.innerHTML = t(k); });
+  $("#btnLang").textContent = LANG==="zh" ? "中文 / EN" : "EN / 中文";
+  $("#btnHud").textContent = S.hud? t("tp.hud") : t("tp.hudOff");
+  $("#btnMotion").textContent = S.motion? t("btn.motionOn") : t("btn.motionOff");
+  $("#speed").previousElementSibling.textContent = t("tp.speed");
+}
+function auditI18n(){
+  // 与产品同一条纪律：界面自己检查缺翻（FR-046/FR-051）
+  const miss = Object.keys(I18N.zh).filter(k=>I18N.en[k]===undefined);
+  const el = document.createElement("div");
+  el.className = "hint";
+  el.style.marginTop = "4px";
+  el.textContent = miss.length ? t("i18n.missing").replace("{n}",miss.length) : t("i18n.ok");
+  el.textContent += "（" + t(SOURCES[S.srcIdx].key) + "）";
+  $("#boot").appendChild(el);
+}
+function esc(s){ return String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+</script>
+</body>
+</html>

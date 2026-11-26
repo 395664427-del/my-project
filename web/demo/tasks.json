@@ -1,0 +1,264 @@
+{
+ "tasks": [
+  {
+   "id": "jilin_tonghua_rear_end_1022",
+   "source": "runs",
+   "video": {
+    "name": "jilin_tonghua_rear_end.mp4",
+    "uri": "eval/videos/jilin_tonghua_rear_end.mp4",
+    "n_frames": 1022,
+    "fps": 24.0,
+    "duration_s": 42.583,
+    "width": 1280,
+    "height": 720,
+    "below_720p": false
+   },
+   "scenario_pack": "traffic@1.0",
+   "generated_at": "2026-10-20T02:22:57",
+   "status": "completed",
+   "status_note": "对照窗未标定：本条视频的假阳率基线不可信，「未检出」的可信度依据缺失（Principle VI）",
+   "layers": {
+    "l0": {
+     "state": "measured",
+     "note": "覆盖 42.6s（全片），零 token；突变榜 12 个时刻"
+    },
+    "sweep": {
+     "state": "measured",
+     "note": "20 个窗口（解析失败 0 个，缓存命中 0 个）"
+    },
+    "focus": {
+     "state": "measured",
+     "note": "候选 1 个（升级 1 / 近险 0 / 否 0）；调用 22 次"
+    },
+    "measure": {
+     "state": "measured",
+     "note": "1/1 个候选取得测量结论（本地计算，零 token，1.04s）"
+    },
+    "events": {
+     "state": "measured",
+     "note": "1 起（已定型 0、疑似 1）；证据齐备 1 起"
+    },
+    "control": {
+     "state": "failed",
+     "note": "阴性对照窗不足 2 个（实际 0 个）——本条视频的假阳率基线不可信（宪法 Principle VI）｜无未命中窗可用于阴性对照（视频过短或全部窗口命中）"
+    },
+    "budget": {
+     "state": "measured",
+     "note": "调用 23/30 次，输入 30500/600000 token，降级 1 次"
+    }
+   },
+   "stages": {
+    "P0": {
+     "state": "done",
+     "duration_s": null,
+     "parallel": false,
+     "note": ""
+    },
+    "P1": {
+     "state": "done",
+     "duration_s": 4.014,
+     "parallel": false,
+     "note": ""
+    },
+    "P2": {
+     "state": "done",
+     "duration_s": 3.249,
+     "parallel": false,
+     "note": ""
+    },
+    "P3": {
+     "state": "done",
+     "duration_s": 1.036,
+     "parallel": true,
+     "note": ""
+    },
+    "P4": {
+     "state": "done",
+     "duration_s": 1.036,
+     "parallel": true,
+     "note": ""
+    },
+    "P5": {
+     "state": "done",
+     "duration_s": 3.662,
+     "parallel": false,
+     "note": ""
+    },
+    "P6": {
+     "state": "done",
+     "duration_s": 0.001,
+     "parallel": false,
+     "note": ""
+    }
+   },
+   "events": {
+    "total": 1,
+    "suspected": 1,
+    "confirmed": 0,
+    "severity": {
+     "high": 0,
+     "medium": 0,
+     "low": 1
+    },
+    "label": {
+     "event": 0,
+     "near_miss": 1
+    },
+    "reportable": 1,
+    "non_reportable": 0
+   },
+   "cost": {
+    "calls": 23,
+    "calls_budget": 30,
+    "input_tokens": 30500,
+    "token_budget": 600000,
+    "cached_windows": 0,
+    "degradations": 1
+   },
+   "windows": 20,
+   "spikes": 12,
+   "stub_generated": true,
+   "has": {
+    "package": true,
+    "run_log": true,
+    "events": true,
+    "report": true,
+    "video": true,
+    "annotated": true,
+    "contact_sheet": true,
+    "frames": true
+   }
+  },
+  {
+   "id": "car_into_truck_hood_873",
+   "source": "runs",
+   "video": {
+    "name": "car_into_truck_hood.mp4",
+    "uri": "eval/videos/car_into_truck_hood.mp4",
+    "n_frames": 873,
+    "fps": 29.0,
+    "duration_s": 30.103,
+    "width": 1280,
+    "height": 720,
+    "below_720p": false
+   },
+   "scenario_pack": "traffic@1.0",
+   "generated_at": "2026-10-20T01:13:43",
+   "status": "l0_only",
+   "status_note": "仅跑了免费信号层（panoptes scan）；模型层待执行——这不等于「没有异常」",
+   "layers": {
+    "l0": {
+     "state": "measured",
+     "note": "覆盖 30.1s（全片），零 token；突变榜 12 个时刻"
+    },
+    "sweep": {
+     "state": "pending",
+     "note": "滑窗初筛未执行（本次仅跑免费信号层）"
+    },
+    "focus": {
+     "state": "pending",
+     "note": "聚焦审问未执行"
+    },
+    "measure": {
+     "state": "pending",
+     "note": "定量测量未执行"
+    },
+    "events": {
+     "state": "pending",
+     "note": "事件定型未执行"
+    },
+    "control": {
+     "state": "pending",
+     "note": "对照窗未标定（模型层未执行）"
+    },
+    "budget": {
+     "state": "pending",
+     "note": "未产生调用账簿（本次未进入模型层）"
+    }
+   },
+   "stages": {
+    "P0": {
+     "state": "done",
+     "duration_s": null,
+     "parallel": false,
+     "note": ""
+    },
+    "P1": {
+     "state": "done",
+     "duration_s": null,
+     "parallel": false,
+     "note": ""
+    },
+    "P2": {
+     "state": "pending",
+     "duration_s": null,
+     "parallel": false,
+     "note": "待执行（模型层未跑）"
+    },
+    "P3": {
+     "state": "pending",
+     "duration_s": null,
+     "parallel": false,
+     "note": ""
+    },
+    "P4": {
+     "state": "pending",
+     "duration_s": null,
+     "parallel": false,
+     "note": "待执行（模型层未跑）"
+    },
+    "P5": {
+     "state": "pending",
+     "duration_s": null,
+     "parallel": false,
+     "note": "待执行（模型层未跑）"
+    },
+    "P6": {
+     "state": "pending",
+     "duration_s": null,
+     "parallel": false,
+     "note": ""
+    }
+   },
+   "events": {
+    "total": 0,
+    "suspected": 0,
+    "confirmed": 0,
+    "severity": {
+     "high": 0,
+     "medium": 0,
+     "low": 0
+    },
+    "label": {
+     "event": 0,
+     "near_miss": 0
+    },
+    "reportable": 0,
+    "non_reportable": 0
+   },
+   "cost": {
+    "calls": 0,
+    "calls_budget": 0,
+    "input_tokens": 0,
+    "token_budget": 0,
+    "cached_windows": 0,
+    "degradations": 0
+   },
+   "windows": 0,
+   "spikes": 12,
+   "stub_generated": false,
+   "has": {
+    "package": true,
+    "run_log": false,
+    "events": false,
+    "report": false,
+    "video": true,
+    "annotated": false,
+    "contact_sheet": false,
+    "frames": false
+   }
+  }
+ ],
+ "notes": [],
+ "generated_at": "2026-10-20T02:22:57+07:00"
+}

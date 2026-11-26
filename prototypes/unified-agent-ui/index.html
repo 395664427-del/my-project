@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>统一 Agent 界面 · 设计原型导读</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="guide">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="page-head">
+      <h1>统一 Agent 界面 · 设计原型</h1>
+      <span class="sub">从「每个页面各跑一条管线」到「所有页面是同一个 run 对象的投影」</span>
+    </div>
+
+    <div class="notice dashed">
+      设计原型 · 示例数据 · 中英双语可切换（顶栏「中文 / EN」，生产实现按宪法双语同批）。零构建、file:// 可直接打开；
+      视觉 100% 复用产品现有 tokens.css / harmony.css（HarmonyOS 对齐浅色体系），不另起炉灶。
+      不连接后端；「规划中」导航项只表示目标信息架构中的位置。
+    </div>
+
+    <div class="g3">
+      <div class="card pad">
+        <div class="pg-ico" style="width:38px;height:38px;border-radius:var(--h-r-md);display:grid;place-items:center;background:var(--h-brand-soft);color:var(--brand);margin-bottom:10px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg></div>
+        <div style="font-size:14px;font-weight:600;">执行入口统一</div>
+        <div class="hint-ink" style="margin-top:6px;">一切发起进入同一执行循环。用户侧只有 effort 三档（Medium / High / Max，默认 High）与模型档案；提交即直接执行，仅高成本写操作需确认；P0–P6 / 统计 / 监测等确定性管线是循环可调用的工具。</div>
+      </div>
+      <div class="card pad">
+        <div style="width:38px;height:38px;border-radius:var(--h-r-md);display:grid;place-items:center;background:var(--h-brand-soft);color:var(--brand);margin-bottom:10px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></div>
+        <div style="font-size:14px;font-weight:600;">数据对象统一</div>
+        <div class="hint-ink" style="margin-top:6px;">run 是唯一主体，task 只是生产作业句柄；event / claim / report / artifact 全部挂 run。041 append-only Trace 是唯一事实源（宪法 XII），历史数据只读兼容、不回填。</div>
+      </div>
+      <div class="card pad">
+        <div style="width:38px;height:38px;border-radius:var(--h-r-md);display:grid;place-items:center;background:var(--h-brand-soft);color:var(--brand);margin-bottom:10px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></div>
+        <div style="font-size:14px;font-weight:600;">视图是投影</div>
+        <div class="hint-ink" style="margin-top:6px;">列表 / 工作台 / 报告 / 事件库共用一套取数（runs · plan · trace · events · artifacts）。阶段条是 trace 的渲染，不是第二套状态机；专项页保留专项形态，只把「发起 / 进度 / 结果 / 追问」接进来。</div>
+      </div>
+    </div>
+
+    <div class="cmp-grid">
+      <div class="card">
+        <div class="hd"><h2>现在 · 双链路并存</h2><span class="pill grey">28 个页面</span></div>
+        <div class="bd">
+          <ul class="ia-list">
+            <li><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg>主控台 / 对话<span class="ia-note">已 agent 化</span></li>
+            <li class="gone">分析任务 history + 任务列表 tasks<span class="ia-note">task 主体</span></li>
+            <li class="gone">进度页 analysis + 任务详情 task<span class="ia-note">P0–P6 阶段条</span></li>
+            <li class="gone">提交页 submit<span class="ia-note">POST /api/tasks 裸任务</span></li>
+            <li>报告库 reports + 报告 report<span class="ia-note">task 产物</span></li>
+            <li>事件 events<span class="ia-note">只有 task 事件</span></li>
+            <li class="gone">勘查案卷 investigations<span class="ia-note">session 列表，与 history 分裂</span></li>
+            <li>检索 search + 空间 space<span class="ia-note">独立数据面</span></li>
+            <li>并行分析 superpod / 电影叙事 studio<span class="ia-note">独立 run 表</span></li>
+            <li class="gone">Recipe 画布 flow + Playbook playbook<span class="ia-note">两代画布并存</span></li>
+            <li>值班台 duty<span class="ia-note">017 后端未动</span></li>
+          </ul>
+          <div class="notice warn" style="margin-top:12px;">症状：报告页要解释「该任务由提交页直提，没有 Agent 轨迹，不是对你提问的回答」；两套「我的分析」、两套进度模型、两套成本台账。</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>改版后 · 单一对象模型</h2><span class="pill blue">run 唯一主体</span></div>
+        <div class="bd">
+          <ul class="ia-list">
+            <li><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg>主控台 / 对话<span class="ia-note">首屏 / 对话 / 控制条同口径 · 见 console</span></li>
+            <li class="merged"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>勘查案卷<span class="ia-note">history + tasks + investigations 三合一</span></li>
+            <li class="merged"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>Run 工作台<span class="ia-note">analysis + task 合并，trace 投影</span></li>
+            <li class="merged"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>新建勘查<span class="ia-note">submit → 单一入口 + effort 三档</span></li>
+            <li>报告库<span class="ia-note">run artifacts + 历史只读</span></li>
+            <li>事件库<span class="ia-note">claims + 历史事件投影</span></li>
+            <li>检索<span class="ia-note">保留形态 + 带入对话</span></li>
+            <li>并行分析 / 电影叙事<span class="ia-note">能力注册为工具 + 接线</span></li>
+            <li class="merged"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h6a2 2 0 0 1 2 2v7"/><path d="M6 9v6a2 2 0 0 0 2 2h7"/></svg>技能与流程<span class="ia-note">flow + playbook 合并</span></li>
+            <li>值班台<span class="ia-note">等 017 后端，不假接</span></li>
+            <li>配置 / 管理 / 资料库<span class="ia-note">一律不动</span></li>
+          </ul>
+          <div class="notice ok" style="margin-top:12px;">收益：一次分析只有一条轨迹、一本成本账；任何页面都能「继续勘查此 run」；旧数据诚实标注、不断链。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card pad lift" style="cursor:pointer;" onclick="location.href='multi.html'">
+      <div class="feat-report">
+        <div class="fr-thumb">
+          <img src="assets/van.jpg" alt="多视频勘查封面">
+          <span class="glass-chip gc-tl" style="font-size:10px;">新增</span>
+        </div>
+        <div style="min-width:0;flex:1;">
+          <div class="row row-gap wrap">
+            <span style="font-size:15px;font-weight:600;color:var(--ink);">多视频勘查工作台 · 单 agent 多路</span>
+            <span class="pill purple">effort 统一</span>
+            <span class="pill legacy">多 agent 网状 · 规划中</span>
+          </div>
+          <div class="hint" style="margin-top:6px;">
+            一个会话持有 N 个工作集与一本覆盖账：统一时基时间线、跨视频实体台账（外观候选非身份）、覆盖矩阵与否定门禁；
+            页底「执行拓扑」给出多 agent 网状的父子 Run 扩展草图。先单 agent 多路，再网状。
+          </div>
+        </div>
+        <a class="btn primary sm" href="multi.html" style="flex-shrink:0;">打开原型</a>
+      </div>
+    </div>
+
+    <div class="page-head" style="margin-top:6px;"><h1 style="font-size:16px;">原型页面</h1><span class="sub">点击卡片进入对应页面</span></div>
+    <div class="pg-grid">
+      <a class="card lift pg-card" href="console.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/></svg></div>
+        <div class="pg-t">主控台 · 首屏与对话</div>
+        <div class="pg-d">吉祥物首屏 + 大输入框（视频 / effort / 模型档案）+ 示例问句 + 最近勘查；发送进入对话态：命题化回答卡 + 覆盖 + 追问，单视频与多视频两种会话。</div>
+        <div class="pg-tags"><span class="pill blue">可直接发送</span><span class="pill grey">两种会话态</span></div>
+      </a>
+      <a class="card lift pg-card" href="runs.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
+        <div class="pg-t">勘查案卷 · 统一运行列表</div>
+        <div class="pg-d">对话勘查 / 生产作业 / 历史任务同表；run 为主体、task 为句柄；覆盖微条与结论摘要一眼可读。</div>
+        <div class="pg-tags"><span class="pill blue">三合一</span><span class="pill grey">历史只读</span></div>
+      </a>
+      <a class="card lift pg-card" href="workbench.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></div>
+        <div class="pg-t">Run 工作台</div>
+        <div class="pg-d">视频 + 覆盖时间线 + 命题化回答 + 证据矩阵；右栏 041 轨迹，生产作业阶段条作为 trace 投影同屏。</div>
+        <div class="pg-tags"><span class="pill blue">阶段=投影</span><span class="pill grey">可追问</span></div>
+      </a>
+      <a class="card lift pg-card" href="submit.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></div>
+        <div class="pg-t">新建勘查 · 单一入口直执</div>
+        <div class="pg-d">视频 + 问题 + effort 三档，提交即直接执行；右侧预览 EffortProfile 投影（预算 / 采样 / 并发 / 完成门）与工具计划；多视频加工作集。</div>
+        <div class="pg-tags"><span class="pill blue">单一执行循环</span><span class="pill grey">effort 三档</span></div>
+      </a>
+      <a class="card lift pg-card" href="reports.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div>
+        <div class="pg-t">报告库</div>
+        <div class="pg-d">报告固定到回答版本；调查报告 / 台账 / 巡检 / 电影索引同库；历史报告标注「无 Agent 轨迹」。</div>
+        <div class="pg-tags"><span class="pill blue">版本固定</span><span class="pill grey">同源可溯</span></div>
+      </a>
+      <a class="card lift pg-card" href="report.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>
+        <div class="pg-t">报告详情 · 沉浸阅读</div>
+        <div class="pg-d">来源条（run / 回答版本 / 提示词版本）+ 结论先行 + 口径冲突说明 + 已知局限；一键继续勘查。</div>
+        <div class="pg-tags"><span class="pill blue">provenance</span><span class="pill grey">诚实局限</span></div>
+      </a>
+      <a class="card lift pg-card" href="events.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></div>
+        <div class="pg-t">事件库</div>
+        <div class="pg-d">确认 / 疑似 / 未复核 / 已否决四态徽章；会话命题与历史事件同库；处置留痕不覆盖原结果。</div>
+        <div class="pg-tags"><span class="pill blue">claims 入库</span><span class="pill grey">三态口径</span></div>
+      </a>
+      <a class="card lift pg-card" href="search.html">
+        <div class="pg-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div>
+        <div class="pg-t">检索 · 垂直工具接线</div>
+        <div class="pg-d">专项形态保留；顶部「当前会话」上下文条 + 结果卡「带入对话」；余弦如实标注不是概率。</div>
+        <div class="pg-tags"><span class="pill blue">带入对话</span><span class="pill grey">工具注册</span></div>
+      </a>
+      <div class="card pg-card" style="cursor:default;">
+        <div class="pg-ico" style="background:rgba(0,0,0,.045);color:var(--ink-3);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 6-10 6L2 8z"/><path d="m2 14 10 6 10-6"/></svg></div>
+        <div class="pg-t">并行分析 / 电影叙事 / 技能与流程 <span class="pill legacy">规划中</span></div>
+        <div class="pg-d">接线模式与检索页相同：表单改为会话作业发起器，结果挂 run，能力注册为 agent 工具 + 「带入对话」；flow 与 playbook 两代画布合并为一个入口。本原型未建页。</div>
+        <div class="pg-tags"><span class="pill grey">同检索模式</span><span class="pill grey">两代合并</span></div>
+      </div>
+    </div>
+
+    <div class="page-head" style="margin-top:6px;"><h1 style="font-size:16px;">前后对比 · 列表页</h1><span class="sub">左：现状任务列表（真实截图）· 右：改版后勘查案卷（原型截图）</span></div>
+    <div class="shot-compare">
+      <figure>
+        <img src="assets/before-tasks.png" alt="现状：分析任务列表">
+        <figcaption><b>现在</b>：task 是主体；统计 / 监测 / 对话产物混在一张表，没有覆盖与命题维度；会话勘查在另一个「勘查案卷」页。</figcaption>
+      </figure>
+      <figure>
+        <a href="runs.html"><img src="shots/runs.png" alt="改版后：勘查案卷统一运行列表"></a>
+        <figcaption><b>改版后</b>：run 是主体；类型区分对话勘查 / 生产作业 / 历史只读；覆盖微条 + 结论摘要 + 成本一屏可读；点行进入统一工作台。</figcaption>
+      </figure>
+    </div>
+
+    <div class="card">
+      <div class="hd"><h2>落地顺序（与讨论方案一致）</h2><span class="hint">视图先行 · 入口灰度 · 工具接线 · 导航收口</span></div>
+      <div class="bd">
+        <ul class="phase-list">
+          <li><span class="ph-no">0</span><span><b>盘点与契约冻结</b>：页面 × endpoint × 对象矩阵；冻结统一 run 视图契约；按 speckit 立 spec（建议 055）。</span></li>
+          <li><span class="ph-no">1</span><span><b>执行入口收敛</b>：submit / dossier 收敛到单一执行入口（effort 三档、直接执行）；裸 task 与旧模式按钮归零。<b>依赖 043 cutover 质量门</b>，门前不退役老链路。</span></li>
+          <li><span class="ph-no">2</span><span><b>过程 / 结果页统一</b>：analysis+task → Run 工作台；history+tasks+investigations → 勘查案卷；reports / events 改读 run 投影。只读投影，可先行。</span></li>
+          <li><span class="ph-no">3</span><span><b>垂直工具接线</b>：superpod / film / search 注册为 agent 工具 + 「带入对话」深链；flow + playbook 合并入口。</span></li>
+          <li><span class="ph-no">4</span><span><b>导航收口与旧页退役</b>：旧 URL 重定向不断链；退役前挂「已并入」横幅一个版本周期；duty 等 017。</span></li>
+          <li><span class="ph-no">M</span><span><b>多视频</b>：先单 agent 多路（同一循环多工作集 / 统一时基 / 实体台账 / 覆盖矩阵）；再多 agent 网状（033 父子 Run + 共享案卷 / 证据图 + 交接协议），不另起第二套数据面。</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="notice dashed">
+      不改的：配置 / 管理 / 资料库页；检索 / 值班台 / 画布的专项形态；浅色 HarmonyOS 视觉体系。
+      红线：宪法 X（单一执行循环、只读能力零拒答）、XII（Trace 单一事实源）、诚实降级（未复核 ≠ 没有）、双语同批、tenant+user 收窄、旧数据只读不回填。
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

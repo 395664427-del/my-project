@@ -1,0 +1,49 @@
+{
+  "schema_version": "panoptes.trace_event@1",
+  "trace_id": "trc_demo_001",
+  "event_id": "evt_demo_planned_001",
+  "seq": 1,
+  "event_type": "planned",
+  "tenant_id": "tenant_demo",
+  "user_id": "user_demo",
+  "run_id": "run_demo_001",
+  "turn_id": "turn_demo_001",
+  "invocation_id": "call_zoom_001",
+  "parent_invocation_id": null,
+  "working_set_revision": 7,
+  "idempotency_key": "demo.zoom.planned.v1",
+  "request_hash": "sha256:a5e614c2e7fc67f8e0fceaebb009b8e5935142f4017e62bfecf1da0afb8f00a9",
+  "occurred_at": "2026-11-16T02:00:00Z",
+  "recorded_at": "2026-11-16T02:00:00Z",
+  "caused_by_event_id": null,
+  "producer": {"component": "agent-runtime", "version": "1.0.0"},
+  "origin": {"kind": "runtime", "source": "runtime", "source_id": null, "source_run_id": null, "source_seq": null, "migration_id": null, "losses": []},
+  "payload": {
+    "capability": {"capability_id": "video.zoom", "capability_version": "1.0.0", "provider_id": "builtin.eyes", "provider_version": "1.0.0", "parameters_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"},
+    "requested_args": {"video_id": "v_demo", "start_s": 10.0, "end_s": 12.0, "frame_count": 12, "roi": {"kind": "full_frame"}},
+    "requested_args_hash": "sha256:0eb33507ab3c5351698d39f36b92dbdc6804347a0857e5356c6913b4f2e591c8",
+    "why": {"zh": "需要查看运动峰值附近的真实帧。", "en": "Actual frames around the motion peak are required."},
+    "expected_evidence_gain": {"zh": "补足第 10–12 秒的视觉抽样覆盖。", "en": "Add sampled visual coverage for seconds 10–12."},
+    "planned_cost": {
+      "estimated_usage": {"model_calls": 1, "input_tokens": null, "output_tokens": null, "cpu_s": 0.2, "wall_s": 30.0, "decoded_frames": 12, "storage_bytes": 0, "unknown_dimensions": ["input_tokens", "output_tokens"]},
+      "estimated_budget_left": null,
+      "money": {"amount": null, "currency": null}
+    },
+    "coverage_intent": [
+      {
+        "question_id": "q_demo",
+        "partition": "sampled",
+        "window": {"t_start": 10.0, "t_end": 12.0, "timebase_id": "tb_demo", "timebase_version": "decoded-v1"},
+        "roi": {"kind": "full_frame", "coordinate_space": "not_applicable", "bbox": null, "polygon": null, "frame_width": 1280, "frame_height": 720, "srid": null, "target_entity_ids": [], "target_tracklet_ids": []},
+        "modality": "visual",
+        "max_gap_target_s": 0.25,
+        "semantic_required": true,
+        "measurement_required": false
+      }
+    ],
+    "permission": "spend",
+    "confirmation": {"required": false, "status": "not_required", "confirmed_by": null, "confirmed_at": null, "reason_code": null},
+    "plan_status": "approved",
+    "plan_revision": 1
+  }
+}

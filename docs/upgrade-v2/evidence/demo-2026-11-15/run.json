@@ -1,0 +1,1084 @@
+[
+  {
+    "video": "classroom.mp4",
+    "video_id": "v_f784cc9b4a6c5127",
+    "duration_s": 22.0,
+    "question": "教室里有哪些人？他们在做什么？画面里有没有人摔倒？",
+    "elapsed_s": 38.3,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_explore",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "get_conversation_context",
+        "get_conversation_context"
+      ],
+      [
+        "inspect_video_window",
+        "motion_map 0.0-22.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-22.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 15.5-21.5s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 5.5-11.5s 24 frames"
+      ]
+    ],
+    "answer_zh": "看完了（这段视频全长 22 秒，画面是室内，看起来是教室：浅色墙、木横梁、黑板、深色木门、木课桌）。共用了 4 次取证工具，本轮取证预算已用尽。\n\n看到了什么（按时间段）\n- 0–22s 全片抽样（12 帧，0.55fps）：十几名年轻人在教室里，多数穿校服样式（白衬衫、条纹衬衫、黄色上衣、深色裙子），不少人戴白头巾。有人站着，有人坐在木课桌前，有人拿书或纸张在翻阅、整理；桌上有一个粉色书包。\n- 5.5–11.5s 加密细看（24 帧）：能分辨出的有：一名穿黄短袖、深色裤子的人；一名穿灰白条纹上衣、戴白头巾的人；左后方一名黄衣戴头巾的人；右后方靠黑板一名深色衣服戴头巾的人；还有画面边缘及后排若干坐着的人。条纹上衣者前段身体前倾、半蹲样整理东西；黄短袖者在中段有较大幅度弯腰、双手向下伸的动作。\n- 15.5–21.5s 加密细看（12 帧，6fps）：17–18s 是全片运动峰值（运动量 87.9% 出现在 17.73s）。这一段画面晃动、模糊很明显，像是拍摄设备在移动。较清晰的帧里，一名穿条纹上衣的女性站在木桌旁、桌上有摊开的书，背景有人在站或走动。\n- 另外，两次加密看时模型返回的帧内时间戳有偏移，我以请求的秒数区间为准，但它对“秒级精确时刻”的描述请谨慎看待。\n\n有没有人摔倒\n- 没有看到有人倒地或躺在地上。所有能看清的帧里，人都是站、坐、弯腰或走动状态。\n- 中段那名黄短袖者的大幅弯腰，以及条纹上衣者的前倾、半蹲，属于弯腰、蹲下类动作；看不清他下方有没有人，也不构成“摔倒”判断。\n- 这只是一段 22 秒画面的观察，不是事故定性；也没做姿态或测量级判定。\n\n没看细的部分（不能当成“没有”）\n- 0–5.5s 只做了抽样，未逐帧细看。\n- 11.5–15.5s 只有抽样，未细看。\n- 21.5–22.0s 未细看。\n- 全片没有做对象检测计数、测量或逐帧姿态判定。\n\n如果要把“有没有人摔倒”变成可复核的结论，我可以基于这个视频提议一次带姿态、事件级的全流程分析（会先给方案和成本估算，你确认后才提交）；也可以点输入框左侧「+」换一段更稳定的机位重传再看。\n\n【覆盖声明】已细看 12.0s、测量 0.0s、抽样 10.0s、仅运动索引 0.0s，未知 0.0s（全片 22.0s）。\n未看/未细看区间：0.0–5.5s、11.5–15.5s、21.5–22.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–5.5s、11.5–15.5s、21.5–22.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_f784cc9b4a6c5127"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "教室里有哪些人？他们在做什么？画面里有没有人摔倒？"
+        ],
+        "query": "教室里有哪些人？他们在做什么？画面里有没有人摔倒？"
+      },
+      "watched_frames": 48,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 22.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 22.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 15.5,
+          "end_s": 21.5,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 5.5,
+          "end_s": 11.5,
+          "frames": 24,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 5.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 11.5,
+          "t_end": 15.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 21.5,
+          "t_end": 22.0,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 22.0,
+        "accounted_s": 22.0,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 12.0,
+          "measured": 0,
+          "sampled": 10.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 12.0s，测量 0.0s，抽样 10.0s（36 帧 / 10.0s / 3.60fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 4 个窗口（0.0–22.0s、0.0–22.0s、15.5–21.5s、5.5–11.5s），未看完整视频；未看/取证失败区间：0.0–5.5s、11.5–15.5s、21.5–22.0s，这些区间不能当作“没有”。",
+        "en": "Only 4 window(s) were observed (0.0-22.0s, 0.0-22.0s, 15.5-21.5s, 5.5-11.5s); the full video was not watched; unseen/failed spans: 0.0-5.5s, 11.5-15.5s, 21.5-22.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 5.5,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 11.5,
+        "t_end": 15.5,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 21.5,
+        "t_end": 22.0,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "factory_assembly.mp4",
+    "video_id": "v_cf734e79fba887bb",
+    "duration_s": 7.3406662807220675,
+    "question": "画面里在做什么？有没有重复动作？大约重复了几次？",
+    "elapsed_s": 28.3,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_loop",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "inspect_video_window",
+        "motion_map 0.0-7.3s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-7.3s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 5.4-6.9s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "zoom 0.3-1.9s 10 frames"
+      ]
+    ],
+    "answer_zh": "画面里是什么\n\n- 这是工厂/装配车间：右侧有红白色拖拉机驾驶室和底盘，上方是悬挂式传送链，左侧吊着发动机/传动类总成，几名穿蓝、棕色工装的工人在工位上操作。这是流水线装配，不是球类运动。\n- 全片 7.34 秒。零 token 运动曲线显示：运动占比大多在 18%–37% 之间，峰值在 6.01s（36.6%），5.4–6.3s 是一个小高峰；曲线是连续起伏，没有“一次一下、间隔均匀”的强节奏峰。\n\n有没有重复动作、大约几次\n\n- 有“类似动作”的候选，但数不出可靠次数：\n- 5.4–6.9s 密集帧（8fps，12 帧）里，左侧总成旁先后有两名工人做“手臂前伸、接触/操作部件”的动作，大约 2 次比较明显的伸手操作过程。\n- 0.3–1.9s 放大看（10 帧）：一名工人只做了一次“前倾伸手操作 → 转身 → 向右走开”，没看到拧紧、反复伸手这类周期性重复。\n- 所以我的说法是：观察到约 2 次“伸手操作”候选动作，不能说成“一共 2 次”。工人走动、遮挡和视角变化会让同一动作被拆开或漏掉。\n\n方法/判据\n\n- 我本来按 sports_count 的判据（球轨迹方向反转算一次击打）来查，但这片里没看到球类对象，判据不适用，所以没有用 count_instances 做击打计数，只做了观察性描述。\n- 这轮共用了 4 次取证（预算上限 4 次，已用满）：motion_map 0–7.3s、scan 全片 12 帧、dense_frames 5.4–6.9s、zoom 0.3–1.9s。\n\n未看或未细看区间\n\n- 0.0–0.3s、1.9–5.4s、6.9–7.34s 只有 1.6fps 抽样（全片 12 帧），没有逐帧细看，这几段里若有短促重复动作会被漏掉。\n\n不能说明什么\n\n- 不能给出准确重复次数，也不能说工人具体在拧什么、装什么；没有人体-动作关联，无法把动作归到某个具体工人。\n- 需要逐帧、带动作计数的事件级分析，可以提议跑一次全流程任务（会在提交前先给你计划和成本，需要你确认）。\n\n【覆盖声明】已细看 3.1s、测量 0.0s、抽样 4.2s、仅运动索引 0.0s，未知 0.0s（全片 7.3s）。\n未看/未细看区间：0.0–0.3s、1.9–5.4s、6.9–7.3s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–0.3s、1.9–5.4s、6.9–7.3s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_cf734e79fba887bb"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "画面里在做什么？有没有重复动作？大约重复了几次？"
+        ],
+        "query": "画面里在做什么？有没有重复动作？大约重复了几次？"
+      },
+      "watched_frames": 34,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 7.3,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 7.3,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 5.4,
+          "end_s": 6.9,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.3,
+          "end_s": 1.9,
+          "frames": 10,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 0.3,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 1.9,
+          "t_end": 5.4,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 6.9,
+          "t_end": 7.341,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 7.341,
+        "accounted_s": 7.341,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 3.1,
+          "measured": 0,
+          "sampled": 4.241,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 3.1s，测量 0.0s，抽样 4.2s（36 帧 / 4.2s / 8.49fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 4 个窗口（0.0–7.3s、0.0–7.3s、5.4–6.9s、0.3–1.9s），未看完整视频；未看/取证失败区间：0.0–0.3s、1.9–5.4s、6.9–7.3s，这些区间不能当作“没有”。",
+        "en": "Only 4 window(s) were observed (0.0-7.3s, 0.0-7.3s, 5.4-6.9s, 0.3-1.9s); the full video was not watched; unseen/failed spans: 0.0-0.3s, 1.9-5.4s, 6.9-7.3s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 0.3,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 1.9,
+        "t_end": 5.4,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 6.9,
+        "t_end": 7.341,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "hospital_interior.mp4",
+    "video_id": "v_241e9a4f4cd260ac",
+    "duration_s": 20.0,
+    "question": "这个房间里有人吗？他/她在做什么？",
+    "elapsed_s": 14.2,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_loop",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "inspect_video_window",
+        "motion_map 0.0-20.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-20.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 13.5-17.5s 12 frames"
+      ]
+    ],
+    "answer_zh": "有人。这是一段 20 秒的室内画面：镜头先经过长椅区，再进入带玻璃天窗的中庭，几个位置都有人。\n\n- 0–5s：画面左侧长椅上坐着或躺着人，旁边有一人站着或弯腰，像在整理物品或与人互动；镜头往前推，这些人移出画面左侧。\n- 10–18s：中庭休息区有人在椅子上休息。13.5–17.5s 我以 4fps 细看了 12 帧：一位穿白上衣的人一直坐着，身体略前倾、低头看下方，手大概放在身前或腿边；附近右侧和后侧还有其他坐着的人，但是否同行或互动看不清。\n- 运动曲线（全片 0–20s，24 个采样点）整体平稳，峰值 61.8% 出现在 13.92s，主要是镜头推进造成的画面变化，不是剧烈动作。\n\n看不清的部分：白上衣具体在看什么、手在做什么；0–13.5s 和 17.5–20s 只是 0.6fps 抽样，没有逐帧细看；画面里其他人的身份、是否认识，工具无法判断。\n\n如果需要，我可以对某一段做局部放大（zoom），或者提议一次完整的事件级分析。\n\n【覆盖声明】已细看 4.0s、测量 0.0s、抽样 16.0s、仅运动索引 0.0s，未知 0.0s（全片 20.0s）。\n未看/未细看区间：0.0–13.5s、17.5–20.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–13.5s、17.5–20.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_241e9a4f4cd260ac"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "这个房间里有人吗？他/她在做什么？"
+        ],
+        "query": "这个房间里有人吗？他/她在做什么？"
+      },
+      "watched_frames": 24,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 20.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 20.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 13.5,
+          "end_s": 17.5,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 13.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 17.5,
+          "t_end": 20.0,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 20.0,
+        "accounted_s": 20.0,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 4.0,
+          "measured": 0,
+          "sampled": 16.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 4.0s，测量 0.0s，抽样 16.0s（24 帧 / 16.0s / 1.50fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 3 个窗口（0.0–20.0s、0.0–20.0s、13.5–17.5s），未看完整视频；未看/取证失败区间：0.0–13.5s、17.5–20.0s，这些区间不能当作“没有”。",
+        "en": "Only 3 window(s) were observed (0.0-20.0s, 0.0-20.0s, 13.5-17.5s); the full video was not watched; unseen/failed spans: 0.0-13.5s, 17.5-20.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 13.5,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 17.5,
+        "t_end": 20.0,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "fashion_runway.mp4",
+    "video_id": "v_5e94b0445c6cfcc6",
+    "duration_s": 22.0,
+    "question": "这是什么场景？T 台上有几个人在走？",
+    "elapsed_s": 22.3,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_loop",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "probe_scene",
+        "7 packs"
+      ],
+      [
+        "inspect_video_window",
+        "motion_map 0.0-22.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-22.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 8.0-12.0s 12 frames"
+      ]
+    ],
+    "answer_zh": "我看过了，分两部分回答：\n\n场景\n- 平台场景检测器判定为「室内公共场所」，证据等级 C，属于较弱判定；它推荐的包是 flow_stats、zone_intrusion、film_index，这只是场景匹配建议，不是事件结论。\n- 但画面上明确是时装走秀 T 台：发光浅蓝屏幕背景、两侧坐满观众、反光台面；画面左下角有「NYFW THE SHOWS CHROMAT FALL/WINTER 2019」字样，因此更像 2019 秋冬纽约时装周 Chromat 秀场，而不是站厅或商场通道。检测器可能把 T 台当成了通道场景。\n\nT 台上的人数\n- 全片 0–22s 均匀抽 12 帧（scan），能看清的是 2 个人在走：一位拄着装饰橙色花朵的拐杖、穿荧光黄绿亮面裙装的光头模特正面走向镜头；右后方还有一位背向台深处走去的模特，穿绿上衣、亮面裤，提蓝色球形包。\n- 我对运动峰值所在的 8–12s 做了 4fps 细看，共 12 帧：仍然只确认这 1 个正面模特和 1 个远处背影，没有第三人进入；9.33s 的运动峰值对应模特继续前行、拐杖随步伐摆动，没有看到别的动作或事件。\n\n看不清的地方\n- 细看只覆盖了 8–12s（4s）；0–8s 和 12–22s 只有稀疏抽样（全片 12 帧，约 0.55fps），这四段里是否有模特在边缘擦过、后台有人上台阶、观众区动作，都不能排除。\n- 背影那位模特是否有第二套造型或换装，需要逐段看才能确定。\n\n如果你要“到底几个人上台、各自出场顺序”这种计数结论，建议用 sports_count 这类逐实例计数的流程跑一遍（这是提议，需要你在界面上确认，我不能替你提交任务）。\n\n【覆盖声明】已细看 4.0s、测量 0.0s、抽样 18.0s、仅运动索引 0.0s，未知 0.0s（全片 22.0s）。\n未看/未细看区间：0.0–8.0s、12.0–22.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–8.0s、12.0–22.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_5e94b0445c6cfcc6"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "这是什么场景？T 台上有几个人在走？"
+        ],
+        "query": "这是什么场景？T 台上有几个人在走？"
+      },
+      "watched_frames": 24,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 22.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 22.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 8.0,
+          "end_s": 12.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 8.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 12.0,
+          "t_end": 22.0,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 22.0,
+        "accounted_s": 22.0,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 4.0,
+          "measured": 0,
+          "sampled": 18.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 4.0s，测量 0.0s，抽样 18.0s（24 帧 / 18.0s / 1.33fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 3 个窗口（0.0–22.0s、0.0–22.0s、8.0–12.0s），未看完整视频；未看/取证失败区间：0.0–8.0s、12.0–22.0s，这些区间不能当作“没有”。",
+        "en": "Only 3 window(s) were observed (0.0-22.0s, 0.0-22.0s, 8.0-12.0s); the full video was not watched; unseen/failed spans: 0.0-8.0s, 12.0-22.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 8.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 12.0,
+        "t_end": 22.0,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "tokyo_street.mp4",
+    "video_id": "v_3ad8dc859912da53",
+    "duration_s": 10.01,
+    "question": "街上有哪些人和车？有没有异常情况？",
+    "elapsed_s": 22.6,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_explore",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "get_conversation_context",
+        "get_conversation_context"
+      ],
+      [
+        "inspect_video_window",
+        "motion_map 0.0-10.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-10.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 5.5-8.5s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 0.0-5.5s 12 frames"
+      ]
+    ],
+    "answer_zh": "我已看完整段 10 秒视频，取证次数已经用满 4 次。以下内容只是对画面的观察，不是已确认事故。\n\n视频概况\n- 视频时长 10.01 秒，场景是积雪的狭窄街道，两侧有建筑、自动售货机和电线杆。工具判定场景类型为“未知”，因此没有套用任何交通类场景包。\n\n看到的人和车\n- 黄色出租车，车牌 40-55，车顶有出租车标志，从画面左侧向镜头方向驶来，在斑马线前减速，随后停住或缓慢移动。\n- 一名戴宽檐斗笠、穿深色衣服的行人，在道路右侧背对镜头行走，之后迎面走来；这是全程最显眼的行人。\n- 一名骑自行车的人，在斗笠行人前方，背对镜头向远处骑行。\n- 一名穿蓝色外套、背红色大包的行人，约 4.8s 起从画面右下角从右向左进入画面。\n- 远处路边停着一辆白色面包车或轿车，右侧远处另有一辆白色车辆停在路边；最右侧边缘还有一名深色衣服行人。\n- 运动峰值在 6.81s，对应整片运动最集中的时刻，但该时刻前后的画面仍是正常通行，不是冲突。\n\n异常情况\n- 0–5.5s：未见行人横穿、车辆逆行、人车接触或异常停留；出租车在斑马线前减速。\n- 5.5–8.5s：斗笠行人持续行走，骑行者持续向远处骑行，蓝衣行人保持自己的位置或动作；所有可见的人车之间没有接触，也没有急停。\n- 综合看，这 10 秒更像是“雪天街道的正常通行”片段，没有发现倒地、碰撞、打斗或聚集这类明显异常。\n\n还看不清、没有细看的地方\n- 8.5–10.01s 只做过每秒约 1.2 帧的抽样，没有细看，这一段不能判定为“没有异常”。\n- 车牌和店铺文字只在抽样帧里被读到，未做逐帧核验；白色车辆的具体车型，以及出租车后段的最终状态，都受分辨率限制看不清。\n- 这是单段 10 秒画面的观察，不能当作全片或长期规律结论。\n\n如果要正式定性或出报告，我可以帮你先做一份分析方案，你确认后才会提交，不会自动开跑。\n\n【覆盖声明】已细看 8.5s、测量 0.0s、抽样 1.5s、仅运动索引 0.0s，未知 0.0s（全片 10.0s）。\n未看/未细看区间：8.5–10.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：8.5–10.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_3ad8dc859912da53"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [],
+        "query": "街上有哪些人和车？有没有异常情况？"
+      },
+      "watched_frames": 36,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 10.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 10.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 5.5,
+          "end_s": 8.5,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 5.5,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 8.5,
+          "t_end": 10.01,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 10.01,
+        "accounted_s": 10.01,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 8.5,
+          "measured": 0,
+          "sampled": 1.51,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 8.5s，测量 0.0s，抽样 1.5s（12 帧 / 1.5s / 7.95fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 4 个窗口（0.0–10.0s、0.0–10.0s、5.5–8.5s、0.0–5.5s），未看完整视频；未看/取证失败区间：8.5–10.0s，这些区间不能当作“没有”。",
+        "en": "Only 4 window(s) were observed (0.0-10.0s, 0.0-10.0s, 5.5-8.5s, 0.0-5.5s); the full video was not watched; unseen/failed spans: 8.5-10.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 8.5,
+        "t_end": 10.01,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "red_sweater.mp4",
+    "video_id": "v_e4356d462f856f17",
+    "duration_s": 12.0,
+    "question": "画面里有没有穿红衣服的人？大概在第几秒？",
+    "elapsed_s": 15.4,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_loop",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "inspect_video_window",
+        "motion_map 0.0-12.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-8.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 8.0-12.0s 12 frames"
+      ]
+    ],
+    "answer_zh": "有，而且整段都在。\n\n- 观察方式：先用 motion_map 扫了全片 0–12s（24 个采样点，运动峰值 4.7% 出现在 1.92s），再用 scan 分段看画面：0–7.3s 12 帧（1.5fps）、8.0–11.7s 12 帧（3fps）。\n- 结论：画面里有一名穿红色长袖V领上衣、深色牛仔裤的人（金发女性），从 0.0s 起就一直在画面中央，直到 11.7s 都可见；两段都只看到这一个人。\n- 第几秒：不是中途出现，而是从头（0s）就在；1.92s 前后运动量最大（约 4.7% 像素变化），可视为动作最明显的时刻；8s 之后画面基本静止，只剩衣摆被抓着的姿势。\n\n还看不清/未细看的部分：\n- 12.0s 之后的画面不存在（视频总长 12s），已全部覆盖；但没有做逐帧细看（未用 dense_frames/zoom），0–12s 整体属于抽样级观察（1–3fps），快速的小动作可能被漏掉。\n- 只看到 12 帧/段级别的抽样，不能据此判断身份、情绪或是否发生接触/事故；如果需要，我可以对 1.5–2.5s 做一次 dense_frames 细看。\n\n【覆盖声明】已细看 0.0s、测量 0.0s、抽样 12.0s、仅运动索引 0.0s，未知 0.0s（全片 12.0s）。\n未看/未细看区间：0.0–12.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–12.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_e4356d462f856f17"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "画面里有没有穿红衣服的人？大概在第几秒？"
+        ],
+        "query": "画面里有没有穿红衣服的人？大概在第几秒？"
+      },
+      "watched_frames": 24,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 12.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 8.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 8.0,
+          "end_s": 12.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 12.0,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 12.0,
+        "accounted_s": 12.0,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 0,
+          "measured": 0,
+          "sampled": 12.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 0.0s，测量 0.0s，抽样 12.0s（12 帧 / 12.0s / 1.00fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 3 个窗口（0.0–12.0s、0.0–8.0s、8.0–12.0s），未看完整视频；未看/取证失败区间：0.0–12.0s，这些区间不能当作“没有”。",
+        "en": "Only 3 window(s) were observed (0.0-12.0s, 0.0-8.0s, 8.0-12.0s); the full video was not watched; unseen/failed spans: 0.0-12.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 12.0,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "cinema_screening.mp4",
+    "video_id": "v_236755f519ef626f",
+    "duration_s": 20.02,
+    "question": "屏幕上在播放什么？观众席有人吗？",
+    "elapsed_s": 25.8,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_loop",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "get_conversation_context",
+        "get_conversation_context"
+      ],
+      [
+        "list_my_videos",
+        "5 videos"
+      ],
+      [
+        "inspect_video_window",
+        "motion_map 0.0-20.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-20.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 15.0-19.0s 12 frames"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 4.0-10.0s 12 frames"
+      ]
+    ],
+    "answer_zh": "我用了 4 次画面检查（这是本轮预算上限），看的是这段 20 秒的 cinema_screening.mp4，结论如下。\n\n画面内容\n- 场所：室内影厅/放映厅，有装饰立柱、壁灯和成排红色座椅。\n- 前段（0–10s，细看了 4–10s）：一名穿深色西装、白衬衫、留小胡子的男士先面对镜头讲话，约 3s 后侧身坐进红色座椅；这一段看不到正在放映的银幕，也看不到银幕上的内容。\n- 后段（15–19s，细看，4fps）：15–17.5s 是这名男士的面部特写，表情由平静转严肃/皱眉；17.5s 有一个发光矩形屏幕（紫白强光，内容看不清）；之后切回他微笑，画面叠加半透明文字和标识：“Screen for Life”“1-800-CDC-INFO”“www.cdc.gov/screenforlife”以及 CDC 等机构 Logo，最后他的脸被文字和光晕遮淡。\n- 运动峰值出现在 17.52s（帧差比 0.79），对应的就是上面那次“发光屏幕+文字叠加”的转场，不是有人在动。\n\n所以“屏幕上在播放什么”：我看到的是这段片子本身就是一支放映前的公益宣传短片（结尾为 CDC 的 Screen for Life 版式），而不是厅内银幕上在放电影的画面；在我细看的区间里没有出现银幕放映内容。\n\n观众席有没有人\n- 4–10s 和 15–19s 两个细看区间里，红色座椅区只出现 1 个人，就是那位出镜男士本人，其余座位看不到观众。全片均匀抽的 12 帧（0–20s）也只支持这一点。\n- 这不等于“全厅无人”：远处暗区和 0–4s、10–15s、19–20.02s 我没有逐帧细看，不能写成“确定没有其他人”。\n\n未看/未细看区间：0–4s、10–15s、19–20.02s（这几段只有稀疏抽样，0.6fps 级）。本轮检查预算已用完。\n\n需要的话，我可以再针对 0–4s 或 10–15s 单独细看，或者用全流程分析给这段视频出正式事件/报告（那需要你在下一轮确认后再提交）。\n\n【覆盖声明】已细看 10.0s、测量 0.0s、抽样 10.0s、仅运动索引 0.0s，未知 0.0s（全片 20.0s）。\n未看/未细看区间：0.0–4.0s、10.0–15.0s、19.0–20.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：0.0–4.0s、10.0–15.0s、19.0–20.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_236755f519ef626f"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "屏幕上在播放什么？观众席有人吗？"
+        ],
+        "query": "屏幕上在播放什么？观众席有人吗？"
+      },
+      "watched_frames": 36,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 20.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 20.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 15.0,
+          "end_s": 19.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 4.0,
+          "end_s": 10.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 4.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 10.0,
+          "t_end": 15.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 19.0,
+          "t_end": 20.02,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 20.02,
+        "accounted_s": 20.0,
+        "ratio": 0.999001,
+        "partition_s": {
+          "inspected": 10.0,
+          "measured": 0,
+          "sampled": 10.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0.02
+        },
+        "statement": "覆盖 100%：细看 10.0s，测量 0.0s，抽样 10.0s（36 帧 / 10.0s / 3.60fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 4 个窗口（0.0–20.0s、0.0–20.0s、15.0–19.0s、4.0–10.0s），未看完整视频；未看/取证失败区间：0.0–4.0s、10.0–15.0s、19.0–20.0s，这些区间不能当作“没有”。",
+        "en": "Only 4 window(s) were observed (0.0-20.0s, 0.0-20.0s, 15.0-19.0s, 4.0-10.0s); the full video was not watched; unseen/failed spans: 0.0-4.0s, 10.0-15.0s, 19.0-20.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 0.0,
+        "t_end": 4.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 10.0,
+        "t_end": 15.0,
+        "kind": "not_fine"
+      },
+      {
+        "t_start": 19.0,
+        "t_end": 20.02,
+        "kind": "not_fine"
+      }
+    ]
+  },
+  {
+    "video": "computer_lab.mp4",
+    "video_id": "v_6d088fe009290605",
+    "duration_s": 20.0,
+    "question": "这个房间是什么地方？有几个人？",
+    "elapsed_s": 22.2,
+    "routing": {
+      "schema_version": "routing@2",
+      "engine": "agent_loop",
+      "tools": [
+        "video.select_frames",
+        "vlm.frame_qa",
+        "answer.compose"
+      ],
+      "legacy_label": "A2",
+      "reason_code": "agent_loop",
+      "confirmation": {
+        "required": false,
+        "by": "tool_cost",
+        "threshold_calls": 20
+      }
+    },
+    "tools": [
+      [
+        "probe_scene",
+        "7 packs"
+      ],
+      [
+        "inspect_video_window",
+        "motion_map 0.0-20.0s 0 frames"
+      ],
+      [
+        "inspect_video_window",
+        "scan 0.0-20.0s 12 frames"
+      ],
+      [
+        "detect_window",
+        "18 objects"
+      ],
+      [
+        "inspect_video_window",
+        "dense_frames 0.0-6.0s 12 frames"
+      ]
+    ],
+    "answer_zh": "看了这段 20 秒的片段，结论如下：\n\n这是什么地方\n- 场景探测把这里判为「室内公共场所」（站厅/商场/通道类），置信度 C（中等偏低）。\n- 画面本身更像一间电脑室/机房：多张浅木色电脑桌、显示器与主机、键盘鼠标、黑色办公椅和红色塑料凳，右侧有玻璃门窗和木柜。0 秒开头是一张蓝底白字标题卡「FREE COMPUTER LAB BARIA」，2.5 秒左右切到室内实景。所以可以理解为某个机构（BARIA）的免费电脑实验室/机房。\n- 注意：这是画面观察加场景探测，不是对具体机构性质的核实。\n\n有几个人\n- 在我抽样的帧里没看到人。0-6 秒按 4fps 细看（12 帧），没看到人影，也没有人经过；6-20 秒按约 0.6fps 抽样（12 帧，时间点 6.67/8.33/10/11.67/13.33/15/16.67/18.33 秒），也没看到人。\n- 本地 YOLOX 检测在 8/12/16 秒三帧只报出椅子、显示器/电视、笔记本、键盘、鼠标，没有 person 类目标。所以「0 个人」是这段抽样里的观察结果，不等于全片绝对无人。\n\n看的过程与盲区\n- 运动曲线：2.52 秒出现 82.9% 的峰值，对应标题卡切实景那一下；之后 5-19 秒维持在 40%-64%，主要是镜头在向右、向前移动。\n- 已细看：0-6 秒；已抽样：6-20 秒（约 0.6fps）。\n- 未细看：6-20 秒没有逐帧检查，如果那时有人短暂入画或坐在角落，可能被 0.6fps 的抽样漏掉。要确认「确实没人」，可以让我对某一段做 4-12fps 的密集取帧，或跑一遍全流程报告。\n\n【覆盖声明】已细看 6.0s、测量 0.0s、抽样 14.0s、仅运动索引 0.0s，未知 0.0s（全片 20.0s）。\n未看/未细看区间：6.0–20.0s；这些区间不能当作“没有”。",
+    "limitations": [
+      "本回答由 Video Agent Loop（ReAct 取证环）生成：只观察了工具返回的窗口，窗口外未看。",
+      "工具轨迹见本条消息的「取证轨迹」折叠明细。",
+      "未看/取证失败区间：6.0–20.0s；这些区间不能当作“没有”。"
+    ],
+    "coverage": {
+      "level": "A2",
+      "scope": {
+        "video_ids": [
+          "v_6d088fe009290605"
+        ],
+        "task_id": "",
+        "scope": "video",
+        "time_range": null,
+        "camera_id": "",
+        "site_id": "",
+        "targets": [
+          "这个房间是什么地方？有几个人？"
+        ],
+        "query": "这个房间是什么地方？有几个人？"
+      },
+      "watched_frames": 24,
+      "observed_frames": [],
+      "observed_windows": [
+        {
+          "start_s": 0.0,
+          "end_s": 20.0,
+          "frames": 0,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 20.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        },
+        {
+          "start_s": 0.0,
+          "end_s": 6.0,
+          "frames": 12,
+          "tool": "inspect_video_window"
+        }
+      ],
+      "searched_scope": null,
+      "recipe": "",
+      "not_analyzed": [],
+      "unseen": [
+        {
+          "t_start": 6.0,
+          "t_end": 20.0,
+          "kind": "not_fine"
+        }
+      ],
+      "coverage_map": {
+        "duration_s": 20.0,
+        "accounted_s": 20.0,
+        "ratio": 1.0,
+        "partition_s": {
+          "inspected": 6.0,
+          "measured": 0,
+          "sampled": 14.0,
+          "indexed": 0,
+          "failed": 0,
+          "unknown": 0
+        },
+        "statement": "覆盖 100%：细看 6.0s，测量 0.0s，抽样 14.0s（12 帧 / 14.0s / 0.86fps），仅索引 0.0s，未看 0.0s，失败 0.0s"
+      },
+      "statement": {
+        "zh": "本次只观察了 3 个窗口（0.0–20.0s、0.0–20.0s、0.0–6.0s），未看完整视频；未看/取证失败区间：6.0–20.0s，这些区间不能当作“没有”。",
+        "en": "Only 3 window(s) were observed (0.0-20.0s, 0.0-20.0s, 0.0-6.0s); the full video was not watched; unseen/failed spans: 6.0-20.0s (not evidence of absence)."
+      }
+    },
+    "unseen": [
+      {
+        "t_start": 6.0,
+        "t_end": 20.0,
+        "kind": "not_fine"
+      }
+    ]
+  }
+]

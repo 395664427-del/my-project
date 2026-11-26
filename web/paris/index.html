@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Video Arts · 巴黎公共安全 · 共和国广场</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png?v=20261124f">
+<link rel="stylesheet" href="./css/tokens.css?v=jiuwen1">
+<link rel="stylesheet" href="./css/harmony.css?v=jiuwen1">
+<link rel="stylesheet" href="./css/paris.css?v=audio6">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/"
+  }
+}
+</script>
+</head>
+<body class="paris">
+
+<!-- ============================ icon sprite ============================ -->
+<svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4.5 9.4h3.1L12 5.8v12.4L7.6 14.6H4.5z"/><path d="M15.2 9.3a3.7 3.7 0 0 1 0 5.4"/><path d="M17.8 6.7a7.3 7.3 0 0 1 0 10.6"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.5 9.4h3.1L12 5.8v12.4L7.6 14.6H4.5z"/><path d="m15.6 9.6 4.6 4.8M20.2 9.6l-4.6 4.8"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15"/></symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M4.5 9H9V4.5M19.5 9H15V4.5M4.5 15H9v4.5M19.5 15H15v4.5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 7.5h14M5 16.5h14"/><circle cx="9.5" cy="7.5" r="2.1"/><circle cx="15" cy="16.5" r="2.1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10.5M8 11.4l4 4 4-4M5 19.2h14"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m5 12 14-7-5.6 14-2.6-5.6L5 12Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 6.2v11.6L18 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6.5v11M15 6.5v11"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.8 12a7.2 7.2 0 1 0 2.3-5.3"/><path d="M4.5 4.8v4.4h4.4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.2 12a7.2 7.2 0 1 1-2.3-5.3"/><path d="M19.5 4.8v4.4h-4.4"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3.5 8.5h11v8h-11z"/><path d="m14.5 11 5-2.4v7.8l-5-2.4z"/><circle cx="7.5" cy="12.5" r="1.6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.6l1.8 5.1 5.1 1.8-5.1 1.8L12 17.4l-1.8-5.1-5.1-1.8 5.1-1.8z"/><path d="M18.6 16.4l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.3 6.4 12 6.4 21.2 12 21.2 12 17.7 17.6 12 17.6 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.6 21 19.4H3z"/><path d="M12 9.6v4.6M12 16.9v.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.6 4.5L19 6.8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.2 17.8h9.6a3.4 3.4 0 0 0 .3-6.8 5.2 5.2 0 0 0-10-1.2 3.9 3.9 0 0 0 .1 8Z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8 4-8 4-8-4z"/><path d="m4.6 12.4 7.4 3.7 7.4-3.7M4.6 16.6l7.4 3.7 7.4-3.7"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.4"/><circle cx="12" cy="12" r="2.4"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3"/></symbol>
+  <symbol id="i-arrow-ur" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path d="M6.5 3.8h8L19 8.3v11.9h-12.5z"/><path d="M14 4v4.6h4.6M9.4 12.6h5.2M9.4 16.2h5.2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6 19 6v6c0 4.4-3 7.1-7 8.4-4-1.3-7-4-7-8.4V6z"/><path d="m9 11.8 2.2 2.2 3.9-4"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="7.6" r="3.1"/><path d="M5.6 20c.4-4.1 3.1-6.2 6.4-6.2s6 2.1 6.4 6.2"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></symbol>
+</svg>
+
+<!-- ================================ app ================================ -->
+<div class="app" id="app">
+
+  <!-- ------------------------------ 顶栏 56 ----------------------------- -->
+  <header class="topbar" id="topbar">
+    <div class="tb-left">
+      <img class="brand-logo" src="../assets/logo.png?v=20261124f" width="96" height="42" alt="Video Arts">
+      <span class="brand-scope">巴黎公共安全</span>
+      <span class="sim-badge"><i class="sim-led"></i>DEMO 演示 · SIMULATION 推演</span>
+      <span class="real-badge" id="realBadge" hidden><i class="dot ok"></i>真实素材 · 多镜协同</span>
+      <a class="back-home" href="../index.html" target="_top" title="返回 Video Arts 主界面">← 返回 Video Arts</a>
+    </div>
+
+    <div class="tb-stats" id="tbStats">
+      <div class="tb-stat">
+        <span class="live-bars" id="liveBars" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </span>
+        <span class="tb-k">8 路在线</span>
+        <b class="tb-v mono" id="statCams">8/8</b>
+      </div>
+      <span class="tb-div"></span>
+      <div class="tb-stat">
+        <span class="tb-k">边缘</span>
+        <b class="tb-v mono" id="statEdge">8/8</b>
+        <span class="tb-u">YOLOX-S</span>
+      </div>
+      <span class="tb-div"></span>
+      <div class="tb-stat">
+        <span class="tb-dot"></span>
+        <span class="tb-k">中心 Agent</span>
+        <b class="tb-v is-ok" id="statCenter">在线</b>
+      </div>
+      <span class="tb-div"></span>
+      <div class="tb-stat">
+        <span class="tb-k">时延</span>
+        <b class="tb-v mono" id="statLatency">42<i>ms</i></b>
+      </div>
+    </div>
+
+    <div class="tb-right">
+      <div class="tb-weather" title="巴黎 · 2026-11-03 · 黄昏">
+        <svg class="ic ic-sm"><use href="#i-cloud"/></svg>
+        <b class="mono">12°C</b>
+        <span class="tb-weather-sub">多云 · 西南风 3</span>
+      </div>
+      <div class="tb-clock">
+        <b class="mono" id="clock">18:20:00</b>
+        <span class="tb-clock-sub" id="clockSub">11-03 · 演示时钟</span>
+      </div>
+      <div class="tb-actions">
+        <button class="icon-btn" id="btnReport" title="复盘报告" aria-label="复盘报告">
+          <svg class="ic"><use href="#i-report"/></svg>
+        </button>
+        <button class="icon-btn" id="btnMute" title="静音 (M)" aria-label="静音">
+          <svg class="ic"><use href="#i-volume"/></svg>
+        </button>
+        <button class="icon-btn" id="btnFull" title="全屏 (F)" aria-label="全屏">
+          <svg class="ic"><use href="#i-expand"/></svg>
+        </button>
+        <button class="icon-btn" id="btnSettings" title="演示控制 (P)" aria-label="设置">
+          <svg class="ic"><use href="#i-sliders"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ------------------------------- 主区 ------------------------------- -->
+  <main class="main">
+
+    <!-- 左：3D 视口 + 8 路视频条 -->
+    <section class="stage" id="stage">
+      <div class="viewport" id="viewport">
+        <canvas id="scene-fallback" aria-label="数字孪生降级视图"></canvas>
+        <canvas id="scene-canvas" hidden></canvas>
+        <div class="vp-vignette" aria-hidden="true"></div>
+
+        <!-- 左上：标题 + 图层 -->
+        <div class="vp-head">
+          <div class="vp-title-row">
+            <span class="vp-eyebrow">数字孪生</span>
+            <h1>共和国广场</h1>
+            <span class="vp-sub mono" id="vpExtent">1.30 × 1.33 km · 2m 栅格</span>
+          </div>
+          <div class="vp-source-note">画面：公开新闻素材 · 空间：IGN BD TOPO / OSM · 检测：真实 YOLOX-S</div>
+          <div class="vp-layers" id="layerChips">
+            <button class="layer-chip on" data-layer="coverage" aria-pressed="true">覆盖</button>
+            <button class="layer-chip on" data-layer="blind" aria-pressed="true">盲区</button>
+            <button class="layer-chip" data-layer="overlap" aria-pressed="false">重叠</button>
+            <button class="layer-chip" data-layer="heat" aria-pressed="false">热力</button>
+            <button class="layer-chip on" data-layer="prediction" aria-pressed="true">预测</button>
+            <button class="layer-chip" data-layer="police" aria-pressed="false">警力</button>
+            <button class="layer-chip on" data-layer="overlays" aria-pressed="true" title="画面浮窗：8 路默认全显，点击关闭/恢复">画面</button>
+          </div>
+        </div>
+
+        <!-- 右上：覆盖审计 -->
+        <div class="vp-audit" id="auditCard">
+          <div class="audit-head">
+            <span>覆盖审计<i class="audit-est" id="auditEst" hidden>估算</i></span>
+            <span class="mono" id="auditMethod">视锥求交</span>
+          </div>
+          <div class="audit-row">
+            <span class="audit-k">覆盖</span>
+            <span class="audit-bar"><i id="barCover" style="width:0%"></i></span>
+            <b class="mono" id="auditCover">—</b>
+          </div>
+          <div class="audit-row">
+            <span class="audit-k">重叠</span>
+            <span class="audit-bar is-overlap"><i id="barOverlap" style="width:0%"></i></span>
+            <b class="mono" id="auditOverlap">—</b>
+          </div>
+          <div class="audit-row">
+            <span class="audit-k">盲区</span>
+            <span class="audit-bar is-blind"><i id="barBlind" style="width:0%"></i></span>
+            <b class="mono" id="auditBlind">—</b>
+          </div>
+          <div class="audit-foot">
+            <span><i class="dot ok"></i>在线 <b class="mono" id="auditOnline">8/8</b></span>
+            <span class="mono" id="auditStamp">18:41 更新</span>
+          </div>
+        </div>
+
+        <!-- 相机投影层 -->
+        <div class="vp-overlays" id="cam-overlays" aria-live="off"></div>
+
+        <!-- 高危脉冲 -->
+        <div class="vp-pulse" id="vpPulse" hidden><i></i><span>冲突热点</span></div>
+
+        <!-- 右下：图例 -->
+        <div class="vp-legend">
+          <div class="lg-item"><i class="sw sw-cover"></i>覆盖视锥</div>
+          <div class="lg-item"><i class="sw sw-overlap"></i>重叠区</div>
+          <div class="lg-item"><i class="sw sw-blind"></i>盲区</div>
+          <div class="lg-item"><i class="sw sw-pulse"></i>冲突热点</div>
+          <div class="lg-item"><i class="sw sw-police"></i>警力</div>
+          <div class="lg-item lg-meta mono" id="legendMeta">日光 · 黄昏 · 16:52</div>
+        </div>
+
+        <!-- 左下：视图提示 -->
+        <div class="vp-hint" id="vpHint">拖动旋转 · 滚轮缩放 · WASD 前后左右移动 · 点击机位画面放大</div>
+
+        <!-- 降级标签 -->
+        <div class="vp-degraded" id="vpDegraded" hidden>
+          <i class="dot warn"></i><span id="vpDegradedText">场景加载中 · 简化模型</span>
+        </div>
+      </div>
+
+      <!-- 8 路视频条 -->
+      <div class="feeds" id="feeds">
+        <div class="feeds-head">
+          <div class="fh-left">
+            <svg class="ic ic-sm"><use href="#i-cam"/></svg>
+            <b>实时画面</b>
+            <span class="fh-sub" id="fhSub">8 路 · 真实素材 · YOLOX-S</span>
+          </div>
+          <div class="fh-right">
+            <span class="fh-online"><i class="dot ok"></i><b id="feedOnline">全部在线</b></span>
+            <span class="fh-sep"></span>
+            <span class="mono fh-fps" id="feedFps">640×360 · 8.0 fps</span>
+            <button class="fh-more" id="btnAllCams" title="放大监看">
+              主监看<svg class="ic ic-xs"><use href="#i-chev"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="feed-row" id="feedRow"></div>
+      </div>
+    </section>
+
+    <!-- 右：研判栏 -->
+    <aside class="rail" id="rail">
+
+      <!-- 1 态势头 -->
+      <section class="card threat" id="threatCard">
+        <div class="threat-top">
+          <span class="threat-kicker"><i class="live-dot"></i>态势研判</span>
+          <span class="threat-stage mono" id="threatStage">阶段 1/6</span>
+        </div>
+        <div class="threat-main">
+          <div class="threat-lv" id="threatLv" data-lv="1">L1</div>
+          <div class="threat-copy">
+            <div class="threat-name" id="threatName">常态运行</div>
+            <div class="threat-trend" id="threatTrend">8 路在线 · 基线人流 60 人</div>
+          </div>
+          <div class="threat-delta" id="threatDelta">稳定</div>
+        </div>
+        <div class="threat-scale" id="threatScale" aria-hidden="true">
+          <i data-lv="1"></i><i data-lv="2"></i><i data-lv="3"></i><i data-lv="4"></i>
+        </div>
+        <div class="metric-grid">
+          <div class="metric">
+            <span class="m-k">在场人数</span>
+            <b class="m-v mono" id="mPersons">60</b>
+            <span class="m-d" id="mPersonsD">基线</span>
+          </div>
+          <div class="metric">
+            <span class="m-k">峰值密度</span>
+            <b class="m-v mono" id="mDensity">0.2<i>/㎡</i></b>
+            <span class="m-d" id="mDensityD">广场均值</span>
+          </div>
+          <div class="metric">
+            <span class="m-k">风险目标</span>
+            <b class="m-v mono" id="mRisk">0</b>
+            <span class="m-d" id="mRiskD">未识别</span>
+          </div>
+          <div class="metric">
+            <span class="m-k">覆盖盲区</span>
+            <b class="m-v mono" id="mBlind">9.2<i>%</i></b>
+            <span class="m-d" id="mBlindD">6 处</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2 Agent 实时研判 -->
+      <section class="card agent" id="agentCard">
+        <div class="card-h">
+          <div class="ch-left">
+            <svg class="ic ic-sm"><use href="#i-spark"/></svg>
+            <h2>Agent 实时研判</h2>
+            <span class="live-pill"><i></i>LIVE</span>
+          </div>
+          <div class="ch-right mono" id="agentModel" title="项目配置 fast 模型：deepseek-v4.1-flash">DeepSeek V4.1 Flash · fast</div>
+        </div>
+        <div class="agent-models">
+          <span class="model-chip"><i class="dot ok"></i>边缘 YOLOX-S · 真实检测</span>
+          <span class="model-chip" title="项目配置 fast 模型：deepseek-v4.1-flash"><i class="dot brand"></i>中心 DeepSeek V4.1 Flash（fast）</span>
+        </div>
+        <div class="agent-list" id="agentList" role="log" aria-live="polite"></div>
+        <div class="agent-thinking" id="agentThinking" hidden>
+          <i></i><i></i><i></i><span>推理中</span>
+        </div>
+      </section>
+
+      <!-- 3 高危证据 -->
+      <section class="card evidence" id="evidenceCard">
+        <div class="card-h">
+          <div class="ch-left">
+            <svg class="ic ic-sm"><use href="#i-target"/></svg>
+            <h2>高危证据</h2>
+          </div>
+          <div class="ch-right mono" id="evStamp">自动截取</div>
+        </div>
+        <div class="ev-body">
+          <div class="ev-thumb" id="evThumb" role="button" tabindex="0" aria-label="放大证据">
+            <img id="evImg" alt="高危证据帧" draggable="false">
+            <div class="ev-boxes" id="evBoxes"></div>
+            <div class="ev-empty" id="evEmpty">
+              <svg class="ic"><use href="#i-eye"/></svg>
+              <b>等待高危事件</b>
+              <span>系统将自动截取 16:9 证据帧</span>
+            </div>
+            <span class="ev-time mono" id="evTime">--:--:--</span>
+            <button class="ev-zoom" id="evZoom" type="button">放大<svg class="ic ic-xs"><use href="#i-arrow-ur"/></svg></button>
+          </div>
+          <div class="ev-meta">
+            <div class="ev-row"><span>类型</span><b id="evKind">—</b></div>
+            <div class="ev-row"><span>来源</span><b class="mono" id="evCam">—</b></div>
+            <div class="ev-row"><span>置信度</span><b class="mono" id="evConf">—</b></div>
+            <div class="ev-row"><span>检测</span><b id="evDets">—</b></div>
+            <div class="ev-note">证据帧与 8 路画面同源 · 公开素材演示</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4 处置建议 -->
+      <section class="card recos" id="recoCard">
+        <div class="card-h">
+          <div class="ch-left">
+            <svg class="ic ic-sm"><use href="#i-shield"/></svg>
+            <h2>处置建议</h2>
+            <span class="count-pill" id="recoCount">0</span>
+          </div>
+          <div class="ch-right mono">按优先级</div>
+        </div>
+        <div class="reco-list" id="recoList">
+          <div class="reco-empty" id="recoEmpty">暂无处置建议，等待研判结论</div>
+        </div>
+        <button class="report-link" id="btnReportInline" type="button">
+          <svg class="ic ic-sm"><use href="#i-report"/></svg>
+          <span>查看事件复盘报告</span>
+          <svg class="ic ic-xs"><use href="#i-chev"/></svg>
+        </button>
+      </section>
+
+      <!-- 5 指令台 -->
+      <section class="card command" id="commandCard">
+        <div class="card-h">
+          <div class="ch-left">
+            <svg class="ic ic-sm"><use href="#i-grid"/></svg>
+            <h2>指令台 · 问 Agent</h2>
+          </div>
+          <div class="ch-right mono">DeepSeek V4.1 Flash · Enter 发送</div>
+        </div>
+        <div class="cmd-chips" id="cmdChips">
+          <button type="button" class="cmd-chip" data-cmd="调取 CAM-03">调取 CAM-03</button>
+          <button type="button" class="cmd-chip" data-cmd="预测 10 分钟人流">预测 10 分钟人流</button>
+          <button type="button" class="cmd-chip" data-cmd="调度最近警力">调度最近警力</button>
+          <button type="button" class="cmd-chip" data-cmd="封闭地铁 B 口">封闭地铁 B 口</button>
+          <button type="button" class="cmd-chip" data-cmd="标定盲区">标定盲区</button>
+          <button type="button" class="cmd-chip" data-cmd="生成报告">生成报告</button>
+          <button type="button" class="cmd-chip" data-cmd="回放冲突">回放冲突</button>
+          <button type="button" class="cmd-chip" data-cmd="广播疏导">广播疏导</button>
+        </div>
+        <form class="cmd-form" id="cmdForm" autocomplete="off">
+          <input class="cmd-input" id="cmdInput" type="text" placeholder="直接问 Agent：现在广场什么情况？哪一路最值得关注？" aria-label="指令输入">
+          <button class="cmd-send" id="cmdSend" type="submit" aria-label="发送">
+            <svg class="ic"><use href="#i-send"/></svg>
+          </button>
+        </form>
+      </section>
+    </aside>
+  </main>
+
+  <!-- ------------------------------ 底栏 44 ----------------------------- -->
+  <footer class="bottombar" id="bottombar">
+    <div class="bb-timeline">
+      <span class="bb-t mono" id="bbStart">18:20</span>
+      <div class="bb-track" id="bbTrack">
+        <div class="bb-fill" id="bbFill"></div>
+        <div class="bb-ticks" id="bbTicks"></div>
+        <div class="bb-head" id="bbHead"></div>
+      </div>
+      <span class="bb-t mono" id="bbEnd">19:18</span>
+    </div>
+    <div class="bb-stage">
+      <span class="bb-stage-k">阶段</span>
+      <b id="bbStage">1/6 常态</b>
+    </div>
+    <div class="bb-sub">
+      <span class="bb-wave" id="bbWave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="bb-sub-tag mono">TTS</span>
+      <span class="bb-sub-text" id="bbSub">接入完成，八路视频在线，边缘分析已启动。</span>
+    </div>
+    <div class="bb-right">
+      <span class="bb-sim mono">推演数据 · 非真实监控</span>
+      <button class="bb-pres" id="btnPresenter" title="演示控制 (P)" aria-label="演示控制">
+        <svg class="ic"><use href="#i-sliders"/></svg><span>P</span>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<!-- ============================== presenter ============================== -->
+<div class="presenter" id="presenter" hidden>
+  <div class="pr-head">
+    <div class="pr-title">演示控制 <span class="mono">PRESENTER</span></div>
+    <button class="icon-btn icon-btn-xs" id="prClose" aria-label="关闭">
+      <svg class="ic ic-sm"><use href="#i-close"/></svg>
+    </button>
+  </div>
+  <div class="pr-body">
+    <div class="pr-row">
+      <button class="btn primary pr-play" id="prPlay">
+        <svg class="ic ic-sm"><use href="#i-pause"/></svg><span>暂停</span>
+      </button>
+      <button class="btn ghost" id="prReset">
+        <svg class="ic ic-sm"><use href="#i-reset"/></svg><span>重置</span>
+      </button>
+      <button class="btn ghost" id="prReconnect">
+        <svg class="ic ic-sm"><use href="#i-refresh"/></svg><span>重新接入</span>
+      </button>
+    </div>
+    <div class="pr-label">阶段跳转 <span class="mono">1–6</span></div>
+    <div class="pr-stages" id="prStages"></div>
+    <div class="pr-row pr-row-2">
+      <div class="seg pr-speed" id="prSpeed">
+        <button type="button" class="on" data-speed="1">1×</button>
+        <button type="button" data-speed="2">2×</button>
+        <button type="button" data-speed="4">4×</button>
+      </div>
+      <button class="btn ghost" id="prMute">
+        <svg class="ic ic-sm"><use href="#i-volume"/></svg><span>静音</span>
+      </button>
+    </div>
+    <div class="pr-foot mono">P 面板 · 1–6 跳段 · 空格 暂停 · M 静音 · F 全屏 · Esc 关闭</div>
+  </div>
+</div>
+
+<!-- ============================== 复盘报告抽屉 ============================== -->
+<aside class="report-drawer" id="reportDrawer" hidden aria-label="事件复盘报告">
+  <header class="rd-head">
+    <div class="rd-title">
+      <i class="dot ok"></i>
+      <b>共和国广场 · 事件复盘报告</b>
+      <span class="rd-range mono" id="rdRange">—</span>
+    </div>
+    <div class="rd-actions">
+      <button class="btn ghost rd-btn" id="rdExport" type="button">
+        <svg class="ic ic-sm"><use href="#i-download"/></svg><span>导出 HTML</span>
+      </button>
+      <button class="btn ghost rd-btn" id="rdPrint" type="button">
+        <svg class="ic ic-sm"><use href="#i-report"/></svg><span>打印 / PDF</span>
+      </button>
+      <button class="icon-btn" id="rdClose" type="button" aria-label="关闭报告">
+        <svg class="ic"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="rd-body">
+    <iframe id="rdFrame" title="事件复盘报告正文"></iframe>
+  </div>
+  <footer class="rd-foot">
+    <span><i class="dot warn"></i>SIMULATION 推演数据 · 非真实监控</span>
+    <span class="mono">Esc 关闭 · 数字来自运行时 metrics / detections</span>
+  </footer>
+</aside>
+
+<!-- ============================ 相机主监看 modal ============================ -->
+<div class="modal" id="camera-modal" hidden>
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card monitor" role="dialog" aria-modal="true" aria-label="相机主监看">
+    <header class="modal-h">
+      <div class="mon-title">
+        <i class="dot ok"></i>
+        <b class="mono" id="monCam">CAM-01</b>
+        <span id="monName">—</span>
+        <span class="tag mono" id="monTag">实时 · 640×360 · 边缘 YOLOX-S</span>
+      </div>
+      <button class="icon-btn" data-close="1" aria-label="关闭">
+        <svg class="ic"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="mon-stage">
+      <div class="mon-canvas" id="monCanvas"></div>
+      <div class="mon-boxes" id="monBoxes"></div>
+      <div class="mon-hud">
+        <span class="rec-dot"></span><span class="mono">REC</span>
+        <span class="mono" id="monTs">18:41:07</span>
+        <span class="mono" id="monHudCam">CAM-01</span>
+      </div>
+      <div class="mon-cross" aria-hidden="true"></div>
+    </div>
+    <div class="mon-side">
+      <div class="ms-row"><span>位置</span><b id="monZone">—</b></div>
+      <div class="ms-row"><span>机型</span><b class="mono" id="monModel">—</b></div>
+      <div class="ms-row"><span>可见框</span><b class="mono" id="monPersons">—</b></div>
+      <div class="ms-row"><span>风险</span><b id="monRisk">—</b></div>
+      <div class="ms-dets" id="monDets"></div>
+      <div class="ms-report" id="monReport">
+        <div class="msr-h"><span>本路实时简报</span><em class="mono" id="monReportTime">—</em></div>
+        <p class="msr-sum" id="monReportSum">正在读取本路实时检测与素材标注…</p>
+        <div class="msr-obs" id="monReportObs"></div>
+        <div class="msr-advice" id="monReportAdvice"></div>
+        <div class="msr-foot">
+          <button class="btn ghost sm" id="monReportBtn">生成本路报告</button>
+          <span id="monReportSrc">真实画面 · YOLOX · 人工标注</span>
+        </div>
+      </div>
+    </div>
+    <div class="mon-foot">
+      <div class="mon-tl">
+        <span class="mono" id="monTlStart">18:20</span>
+        <div class="mon-track"><i class="mon-fill" id="monFill"></i><i class="mon-play" id="monPlay"></i><i class="mon-ev" id="monEv"></i></div>
+        <span class="mono" id="monTlEnd">19:18</span>
+      </div>
+      <span class="mon-note mono">单路回看 · 关键帧标记</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 证据放大 modal ============================ -->
+<div class="modal" id="evidence-modal" hidden>
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card evidence-modal" role="dialog" aria-modal="true" aria-label="证据详情">
+    <header class="modal-h">
+      <div class="mon-title">
+        <i class="dot bad"></i>
+        <b>高危证据</b>
+        <span id="evmTitle">—</span>
+        <span class="tag mono" id="evmStamp">—</span>
+      </div>
+      <button class="icon-btn" data-close="1" aria-label="关闭">
+        <svg class="ic"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="evm-body">
+      <div class="evm-main">
+        <div class="evm-frame" id="evmFrame">
+          <img id="evmImg" alt="证据原图">
+          <div class="ev-boxes" id="evmBoxes"></div>
+          <span class="evm-label mono">原始 16:9 · 虚机渲染</span>
+        </div>
+        <div class="evm-cap">原始帧 · 未裁切 · 检测框由 3D 投影生成</div>
+      </div>
+      <div class="evm-side">
+        <div class="evm-crop">
+          <div class="evm-crop-head"><span>2× 局部裁切</span><span class="mono" id="evmCropBox">—</span></div>
+          <div class="evm-crop-frame" id="evmCropFrame"><img id="evmCrop" alt="证据裁切"></div>
+        </div>
+        <dl class="evm-meta" id="evmMeta"></dl>
+        <button class="btn primary evm-dl" id="evmDl">
+          <svg class="ic ic-sm"><use href="#i-download"/></svg><span>下载证据图</span>
+        </button>
+        <div class="evm-note">证据帧来自 8 路真实公开素材（演示引用）；数值为推演/检测结果，非真实监控。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================ 首屏接入 ================================ -->
+<div class="intro" id="intro">
+  <div class="intro-bg" aria-hidden="true"></div>
+  <div class="intro-card">
+    <div class="intro-top">
+      <img class="brand-logo intro-logo" src="../assets/logo.png?v=20261124f" width="96" height="42" alt="Video Arts">
+      <div class="intro-copy">
+        <h1>接入 8 路视频 · 共和国广场</h1>
+        <p>Video Arts · 巴黎公共安全指挥台</p>
+      </div>
+      <span class="sim-badge"><i class="sim-led"></i>DEMO 演示 · SIMULATION 推演</span>
+    </div>
+
+    <div class="intro-body">
+      <div class="intro-block">
+        <div class="ib-head"><span>视频通道</span><b class="mono" id="introCamCount">0/8</b></div>
+        <div class="intro-cams" id="introCams"></div>
+      </div>
+      <div class="intro-block">
+        <div class="ib-head"><span>模型自检</span><b class="mono">EDGE + CORE</b></div>
+        <div class="intro-checks" id="introChecks">
+          <div class="icheck" data-k="edge"><i class="ick"></i><span>边缘检测 YOLOX-S</span><b class="mono">排队</b></div>
+          <div class="icheck" data-k="crowd"><i class="ick"></i><span>人群密度估算</span><b class="mono">排队</b></div>
+          <div class="icheck" data-k="core"><i class="ick"></i><span>中心推理 DeepSeek V4.1 Flash（fast）</span><b class="mono">排队</b></div>
+          <div class="icheck" data-k="cover"><i class="ick"></i><span>覆盖栅格 2m</span><b class="mono">排队</b></div>
+          <div class="icheck" data-k="scene"><i class="ick"></i><span>三维场景 paris.glb</span><b class="mono">排队</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="intro-foot">
+      <div class="intro-bar"><i id="introBar"></i></div>
+      <div class="intro-actions">
+        <span class="intro-hint mono" id="introHint">正在建立连接…</span>
+        <button class="btn primary" id="introEnter" type="button">进入指挥台</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toasts" aria-live="polite"></div>
+
+<script type="module" src="./js/main.js?v=audio11"></script>
+</body>
+</html>

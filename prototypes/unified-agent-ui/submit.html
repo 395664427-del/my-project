@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>新建勘查 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="runs">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="page-head">
+      <h1>新建勘查</h1>
+      <span class="sub">视频 + 问题 + 投入度，提交即直接执行 · 单一执行循环</span>
+    </div>
+
+    <div class="launch-grid">
+      <!-- 左：极简发起 -->
+      <div class="card">
+        <div class="hd"><h2>勘查输入</h2><span class="hint">与聊天控制条同一口径：视频 / 投入度 / 模型档案</span></div>
+        <div class="bd">
+
+          <div class="field">
+            <label>视频</label>
+            <div class="seg" data-filter="vs-src" style="margin-bottom:10px;">
+              <button class="on" data-val="lib">从资料库选择</button><button data-val="upload">上传视频</button>
+            </div>
+            <div class="video-chip" id="vs-single">
+              <img src="assets/traffic-contact.jpg" alt="视频缩略图">
+              <div>
+                <div class="v-name">jilin_tonghua_rear_end.mp4</div>
+                <div class="v-meta">42.58s · 1280×720 · 24fps · 已索引</div>
+              </div>
+              <span class="spacer"></span>
+              <button class="btn ghost sm">更换</button>
+            </div>
+            <button class="btn ghost sm" id="vs-add" style="margin-top:8px;">＋ 添加视频（同会话多工作集）</button>
+            <div id="vs-multi" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="video-chip">
+                <img src="assets/traffic-contact.jpg" alt="机位 A 缩略图">
+                <div><div class="v-name">机位 A · jilin_tonghua_rear_end.mp4</div><div class="v-meta">42.58s · 时钟基准</div></div>
+                <span class="spacer"></span><button class="btn ghost sm">移除</button>
+              </div>
+              <div class="video-chip">
+                <img src="assets/van.jpg" alt="机位 B 缩略图">
+                <div><div class="v-name">机位 B · van_lane_change_rear_end.mp4</div><div class="v-meta">15.0s · 时钟 +2.3s 待校正</div></div>
+                <span class="spacer"></span><button class="btn ghost sm">移除</button>
+              </div>
+              <div class="video-chip">
+                <img src="assets/traffic-21s.jpg" alt="机位 C 缩略图" style="object-position:left center;">
+                <div><div class="v-name">机位 C · jilin_loop_468s.mp4</div><div class="v-meta">7:48 · 时钟 −1.1s 待校正</div></div>
+                <span class="spacer"></span><button class="btn ghost sm">移除</button>
+              </div>
+              <button class="btn ghost sm" style="align-self:flex-start;">＋ 添加视频（同会话多工作集）</button>
+            </div>
+            <div class="dropzone hidden" id="vs-upload">
+              <svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+              拖拽或点击上传 · mp4 / mov · 单文件 ≤ 2GB（示例态）
+            </div>
+            <div class="hint" style="margin-top:8px;">多视频 = 同一会话多个工作集；场景由探针自动判定，不需要预选场景包。</div>
+          </div>
+
+          <div class="field">
+            <label>要查什么</label>
+            <textarea class="input">路口到底有没有追尾事故？请给出时间、证据和还看不清的部分。</textarea>
+            <div class="hint">开放问题也可以：agent 自主粗看 → 精看，不向你索要秒数或截图。</div>
+          </div>
+
+          <div class="field">
+            <label>勘查投入度</label>
+            <div class="seg" id="effortSeg" role="group" aria-label="勘查投入度">
+              <button data-effort="medium">Medium · 快速</button>
+              <button class="on" data-effort="high">High · 深度</button>
+              <button data-effort="max">Max · 极致</button>
+            </div>
+            <div class="hint" id="effortHint" style="margin-top:8px;">默认深度取证：全片雷达 + 高密细看 + 局部放大核实</div>
+          </div>
+
+          <div class="field" style="margin-bottom:4px;">
+            <label>模型档案</label>
+            <select class="input" style="max-width:320px;">
+              <option>deepseek-v4-flash（默认）</option>
+              <option>deepseek-v4-strong</option>
+              <option>本地小模型兜底（视觉不可用时如实降级）</option>
+            </select>
+            <div class="hint">报告默认双语 zh + en；费用未知 ≠ 免费。</div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 右：执行预览（EffortProfile 投影） -->
+      <div class="stack" style="gap:16px;">
+        <div class="card">
+          <div class="hd"><h2>将创建一次勘查运行</h2><span class="pill blue" id="pv-effort">effort = high</span></div>
+          <div class="bd">
+            <div class="kv"><span class="k">执行循环</span><span class="v">单一 InvestigationSession · 直接执行</span></div>
+            <div class="kv"><span class="k">工作集</span><span class="v" id="pv-ws">1 路视频 · 单工作集</span></div>
+            <div class="kv"><span class="k">预算上限</span><span class="v num" id="pv-budget">64 调用 · 48 轮 · 16m 墙钟</span></div>
+            <div class="kv"><span class="k">发现与细看</span><span class="v" id="pv-sampling">L0 雷达 1–2fps · 单窗 32s · 并发 4 窗</span></div>
+            <div class="kv"><span class="k">完成门</span><span class="v" id="pv-gate">短片细看 ≥85% · 拦截早退 ≤3 次</span></div>
+            <div class="ops-flow" id="pv-ops">
+              <span class="op-node">effort_profile</span><span class="arr">→</span>
+              <span class="op-node hot">L0 radar</span><span class="arr">→</span>
+              <span class="op-node">dense / zoom</span><span class="arr">→</span>
+              <span class="op-node">measure</span><span class="arr">→</span>
+              <span class="op-node">review</span><span class="arr">→</span>
+              <span class="op-node">answer + claims</span>
+            </div>
+            <ul class="check-list">
+              <li><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>受理即落运行记录：运行期间工作台全程可读，不再 404</li>
+              <li><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>EffortProfile 落入 041 Trace 首事件：预算 / 采样 / 并发 / 完成门可审计</li>
+              <li><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>任何投入度都不拒绝只读观测；仅高成本写操作需要确认</li>
+              <li><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>完成后可在同一会话追问，沿用视频与覆盖账本</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="notice warn">
+          与旧版的区别：旧提交页 POST /api/tasks 创建裸任务，没有会话、没有轨迹。现在提交即进入同一执行循环直接执行；effort 只投影预算与完成门，不派生第二套循环；旧 API 字段按确定性兼容表映射到 effort。
+        </div>
+
+        <div class="row row-gap">
+          <button class="btn primary" style="flex:1;height:44px;">直接执行</button>
+          <a class="btn ghost" style="height:44px;display:inline-flex;align-items:center;" href="index.html">到对话里继续</a>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

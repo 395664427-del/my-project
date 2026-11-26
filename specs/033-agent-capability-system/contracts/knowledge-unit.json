@@ -1,0 +1,134 @@
+{
+  "version": "1.0.0",
+  "title_zh": "知识单元契约",
+  "title_en": "Knowledge Unit Contract",
+  "generated_from": "panoptes.agent.knowledge.units.KnowledgeUnit",
+  "description_zh": "知识层注入物的唯一机器契约（033 FR-090..094）：字段/类型/必填/枚举、scope 三键、status 两态、正文 sha256 口径与注入裁剪声明。代码投影（`KnowledgeUnit.to_dict()` / `Injection.declaration()`）与本文件逐字段一致；不一致即回归。本契约只描述注入物，不描述分发——知识不得改变分发路径。",
+  "description_en": "The single machine contract for knowledge-layer injections (033 FR-090..094): field types/required/enums, the three scope keys, the two status values, the body sha256 recipe, and the truncation declaration. The code projection (`KnowledgeUnit.to_dict()` / `Injection.declaration()`) must match this file field by field; any drift is a regression. This contract describes injections only, never dispatch: knowledge must not change dispatch paths.",
+  "required": [
+    "id",
+    "version",
+    "scope",
+    "status",
+    "title_zh",
+    "title_en",
+    "body_zh",
+    "body_en",
+    "source",
+    "body_sha256"
+  ],
+  "additional_properties": false,
+  "fields": {
+    "id": {
+      "type": "string",
+      "min_length": 1,
+      "max_length": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]*$",
+      "description_zh": "知识单元稳定标识；同一 id 的多个版本共享它。",
+      "description_en": "Stable knowledge-unit identifier; versions of the same knowledge share it."
+    },
+    "version": {
+      "type": "string",
+      "min_length": 1,
+      "max_length": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._@+-]*$",
+      "description_zh": "版本号（如 v1.0 / v-gap@1.2）。同版本内容不可变；升版本必须更高，回退用 rollback。",
+      "description_en": "Version string (e.g. v1.0 / v-gap@1.2). A version's content is immutable; new versions must compare greater, rollback restores older ones."
+    },
+    "scope": {
+      "type": "object",
+      "additional_properties": false,
+      "required": ["tenant", "pack", "video_type"],
+      "properties": {
+        "tenant": {
+          "type": "string",
+          "min_length": 1,
+          "description_zh": "租户；`*` 表示不限。",
+          "description_en": "Tenant; `*` means any."
+        },
+        "pack": {
+          "type": "string",
+          "min_length": 1,
+          "description_zh": "场景包 id；`*` 表示不限。",
+          "description_en": "Scenario pack id; `*` means any."
+        },
+        "video_type": {
+          "type": "string",
+          "min_length": 1,
+          "description_zh": "媒体类型（road_traffic / rail_transit / indoor / other 等）；`*` 表示不限。",
+          "description_en": "Media type (road_traffic / rail_transit / indoor / other, ...); `*` means any."
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "disabled"],
+      "description_zh": "active=可注入；disabled=停用后行为回到出厂（历史保留，可回滚）。",
+      "description_en": "active=injectable; disabled=back to factory behaviour (history kept, rollback allowed)."
+    },
+    "title_zh": {"type": "string", "min_length": 1, "max_length": 200},
+    "title_en": {"type": "string", "min_length": 1, "max_length": 200},
+    "body_zh": {"type": "string", "min_length": 1, "max_length": 20000},
+    "body_en": {"type": "string", "min_length": 1, "max_length": 20000},
+    "source": {
+      "type": "string",
+      "min_length": 1,
+      "max_length": 256,
+      "description_zh": "出处（如 pack:rail_intrusion / manual:ops / revision:2026-11-09）。",
+      "description_en": "Provenance (e.g. pack:rail_intrusion / manual:ops / revision:2026-11-09)."
+    },
+    "body_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "derived": true,
+      "description_zh": "正文指纹（派生字段，必须落盘并由 from_dict 校验）：识别同版本改字。",
+      "description_en": "Body fingerprint (derived, persisted, verified by from_dict): detects text edits under the same version."
+    }
+  },
+  "enums": {
+    "status": ["active", "disabled"],
+    "scope_keys": ["tenant", "pack", "video_type"],
+    "injection_lang": ["zh", "en"]
+  },
+  "scope_wildcard": "*",
+  "derived": {
+    "body_sha256": {
+      "algorithm": "sha256",
+      "canonicalization": "json",
+      "over": {"zh": "body_zh", "en": "body_en"},
+      "json_options": {
+        "ensure_ascii": false,
+        "sort_keys": true,
+        "separators": [",", ":"]
+      },
+      "encoding": "utf-8",
+      "hex": true,
+      "description_zh": "sha256(utf-8(json.dumps({\"zh\": body_zh, \"en\": body_en}, ensure_ascii=False, sort_keys=True, separators=(\",\", \":\"))))；语言标签参与哈希。",
+      "description_en": "sha256(utf-8(json.dumps({\"zh\": body_zh, \"en\": body_en}, ensure_ascii=False, sort_keys=True, separators=(\",\", \":\")))); language tags are part of the hash."
+    }
+  },
+  "injection": {
+    "default_max_chars": 4000,
+    "default_per_unit_chars": 800,
+    "max_chars_min": 0,
+    "per_unit_chars_min": 1,
+    "ordering": "version_desc_then_id_asc",
+    "truncation_markers": {
+      "zh": "（已截断 / truncated）",
+      "en": " [truncated]"
+    },
+    "budget_rule_zh": "整条提示（导语 + 全部知识块）字符数不得超过 max_chars；放不下的知识整条不注入（不截半条），并进入 dropped_ids。",
+    "budget_rule_en": "The whole prompt block (preamble + all units) must stay within max_chars; a unit that does not fit is dropped whole (never half a unit) and listed in dropped_ids.",
+    "per_unit_rule_zh": "单条正文归一空白后超过 per_unit_chars 即截断，块首加截断标记，并进入 clipped_ids / truncated=true。",
+    "per_unit_rule_en": "A unit body longer than per_unit_chars (after whitespace normalisation) is clipped, marked at the block header, and listed in clipped_ids / truncated=true.",
+    "declaration_fields": ["used_ids", "versions", "truncated", "dropped_ids", "chars"],
+    "declaration_zh": "注入结果必须能声明：用了哪些 id、各自版本、是否发生裁剪、哪些没注入、以及实际字符数。轨迹与回答都必须带这份声明（FR-093）。",
+    "declaration_en": "Every injection must declare: used ids, their versions, whether truncation happened, which ids were dropped, and the actual character count. Trajectories and answers must carry this declaration (FR-093)."
+  },
+  "boundary": {
+    "may_inject_into": ["prompt_text", "policy_parameters"],
+    "must_not_change": "dispatch",
+    "forbidden_imports_zh": "本层不得 import panoptes.agent.core / panoptes.agent.planning / panoptes.agent.intent_rules；分发指纹由 scripts/dispatch_fingerprint.py --check 独立把关。",
+    "forbidden_imports_en": "This layer must not import panoptes.agent.core / panoptes.agent.planning / panoptes.agent.intent_rules; the dispatch fingerprint is guarded separately by scripts/dispatch_fingerprint.py --check."
+  }
+}

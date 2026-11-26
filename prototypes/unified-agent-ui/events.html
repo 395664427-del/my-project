@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>事件库 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="events">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="page-head">
+      <h1>事件库</h1>
+      <span class="sub">确认 / 疑似 / 未复核三态 · 会话命题与历史事件同库，来源可追溯</span>
+    </div>
+
+    <div class="filter-bar">
+      <div class="seg" data-filter="ev-kind">
+        <button class="on" data-val="all">全部</button><button data-val="confirmed">确认</button><button data-val="suspected">疑似</button>
+        <button data-val="unreviewed">未复核</button><button data-val="rejected">已否决</button><button data-val="legacy">历史</button>
+      </div>
+      <select><option>场景：全部</option><option>道路交通</option><option>铁路轨道</option><option>站台</option></select>
+      <span class="grow"></span>
+      <span class="hint num" id="events-count">7 条事件</span>
+      <input class="filter-search" placeholder="检索事件 / 来源 run">
+    </div>
+
+    <div class="ev-grid">
+
+      <div class="card ev-card">
+        <div class="ev-thumb"><img src="assets/traffic-contact.jpg" alt="接触帧"><div class="cap"><span>4.33s</span><span>zoom</span></div></div>
+        <div class="ev-body">
+          <div class="ev-title">追尾接触 · car#1 – car#8 <span class="verdict confirmed">✓ 确认</span></div>
+          <div class="ev-meta">
+            gap 0.0px · 接触 1.75s · 精看 + 测量双证据一致<br>
+            来源 <span class="mono-chip">inv_e25b1e64</span> · <a class="seek" href="workbench.html">定位 ↗</a> · 2 条引用
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">标记已复核</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">标记误报</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ev-card">
+        <div class="ev-thumb"><img src="assets/traffic-21s.jpg" alt="17.5s 帧"><div class="cap"><span>17.5s</span><span>dense</span></div></div>
+        <div class="ev-body">
+          <div class="ev-title">第二次追尾接触 <span class="verdict confirmed">✓ 确认</span></div>
+          <div class="ev-meta">
+            接触后两车停止 · 白色 MPV 偏航减速<br>
+            来源 <span class="mono-chip">inv_e25b1e64</span> · <a class="seek" href="workbench.html">定位 ↗</a> · 1 条引用
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">标记已复核</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">标记误报</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ev-card">
+        <div class="ev-thumb"><img src="assets/van.jpg" alt="21.4s 帧"><div class="cap"><span>21.4s</span><span>measure</span></div></div>
+        <div class="ev-body">
+          <div class="ev-title">疑似第三处接触 <span class="verdict suspected">疑似</span></div>
+          <div class="ev-meta">
+            口径冲突：粗看「未见接触」vs 精看 + 测量判接触 · 以精看为准，待独立复核<br>
+            来源 <span class="mono-chip">inv_e25b1e64</span> · <a class="seek" href="workbench.html">定位 ↗</a>
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">标记已复核</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">标记误报</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ev-card">
+        <div class="ev-thumb"><img src="assets/rail-evidence.jpg" alt="轨道侵入证据" style="object-position:center 38%;"><div class="cap"><span>11.5–19.0s</span><span>zone</span></div></div>
+        <div class="ev-body">
+          <div class="ev-title">轨道带侵入 · 行人滞留 17.5s <span class="verdict confirmed">✓ 确认</span></div>
+          <div class="ev-meta">
+            脚点落入轨道带 · 轨迹合并后计数（20→10 轨）· 默认轨道带为兜底口径<br>
+            来源 <span class="mono-chip">run_b7e9d0c3</span> · <a class="seek" href="workbench.html">定位 ↗</a>
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">标记已复核</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">标记误报</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ev-card">
+        <div class="ev-thumb"><img src="assets/rail-evidence.jpg" alt="列车信号帧" style="object-position:center 8%;"><div class="cap"><span>11.5–19.0s</span><span>gate</span></div></div>
+        <div class="ev-body">
+          <div class="ev-title">列车在场信号 <span class="verdict rejected">✗ 已否决</span></div>
+          <div class="ev-meta">
+            免费信号提议 → 大模型逐区间裁决否决（镜头移动 / 植被误报）· 否决原话留痕<br>
+            来源 <span class="mono-chip">run_b7e9d0c3</span> · <a class="seek" href="workbench.html">看裁决 ↗</a>
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">查看裁决原文</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ev-card">
+        <div class="ev-thumb">
+          <div class="duo"><img src="assets/traffic-contact.jpg" alt="机位 A 中的白色 MPV"><img src="assets/van.jpg" alt="机位 B 中的白色 MPV"></div>
+          <div class="cap"><span>A 4.3s ↔ B 5.2s</span><span>link</span></div>
+        </div>
+        <div class="ev-body">
+          <div class="ev-title">跨机位外观候选 · 白色 MPV <span class="verdict suspected">外观候选</span></div>
+          <div class="ev-meta">
+            cos 0.87 · trk_A_08 / trk_B_03 · 不是身份确认，不做责任认定<br>
+            来源 <span class="mono-chip">inv_a4c2e91f</span> · <a class="seek" href="multi.html">看案卷 ↗</a>
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">升级为 ReID 核查</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card ev-card legacy">
+        <div class="ev-thumb"><img src="assets/traffic-contact.jpg" alt="历史事件帧" style="filter:saturate(.6) contrast(1.0);"><div class="cap"><span>4.33s</span><span>旧管线</span></div></div>
+        <div class="ev-body">
+          <div class="ev-title">交通事故 evt_002 <span class="pill legacy">历史 · 只读</span></div>
+          <div class="ev-meta">
+            改版前 task 直提产物 · 无会话轨迹 · 处置记录保留<br>
+            来源 <span class="mono-chip">task_57b0fc89</span> · <a class="seek" href="report.html">看报告 ↗</a>
+          </div>
+          <div class="ev-actions">
+            <button class="btn ghost sm">用 Agent 重新勘查</button>
+            <button class="btn sm" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">导出证据</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="empty hidden" id="events-empty" data-filter-empty="ev-kind"><div class="ico-wrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></div><div class="strong">没有匹配的记录</div><div>调整筛选条件，或回到全部查看。</div></div>
+
+    <div class="notice dashed">
+      三态是裁决口径，不是检测精度：未复核 ≠ 没有，已否决保留原话供核对。会话命题（claims）经独立复核后
+      进入本库并带来源 run；历史 task 事件只读兼容，可一键升级为会话勘查。处置写入审计，不覆盖原始分析结果。
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

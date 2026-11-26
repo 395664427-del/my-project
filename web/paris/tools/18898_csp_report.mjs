@@ -1,0 +1,11 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{if(m.text().includes('Content Security')||m.text().includes('CSP')||m.text().includes('error'))errs.push(m.text().slice(0,200));});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(5000);
+await page.evaluate(()=>window.__PARIS__.ui.openReport());
+await page.waitForTimeout(1500);
+const r=await page.evaluate(()=>({frame:!!document.querySelector('#rdFrame'),src:(document.querySelector('#rdFrame')?.contentDocument?.body?.innerText||'').slice(0,80),btns:document.querySelector('#rdFrame')?.contentDocument?.querySelectorAll('#rptPrint,#rptDownload,#rptClose').length}));
+console.log(JSON.stringify(r)); console.log('ERR',errs.slice(0,8));
+await browser.close();

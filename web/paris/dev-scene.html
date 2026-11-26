@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dev-scene · 巴黎共和国广场数字孪生自测</title>
+<link rel="stylesheet" href="./css/tokens.css" />
+<style>
+  :root{
+    --brand:#0A59F7; --brand-2:#7326FF; --danger:#E84026; --warn:#ED6F21; --ok:#64BB5C;
+    --bg:#F1F3F5; --card:#fff; --line:rgba(0,0,0,.07); --ink:#0E1420; --ink-2:#5A6472; --ink-3:#8A93A0;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);
+    font:13px/1.5 -apple-system,"PingFang SC","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  #app{display:grid;grid-template-columns:1fr 372px;grid-template-rows:52px 1fr 208px;height:100vh;gap:10px;padding:10px}
+  header{grid-column:1/3;display:flex;align-items:center;gap:14px;background:var(--card);border-radius:14px;
+    padding:0 16px;box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  header .t{font-weight:650;letter-spacing:-.01em;font-size:15px;display:flex;align-items:center;gap:8px}
+  header .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(100,187,92,.16)}
+  header .sim{font:600 10px/1 var(--mono);letter-spacing:.06em;color:var(--danger);border:1px solid rgba(232,64,38,.35);
+    background:rgba(232,64,38,.07);padding:4px 7px;border-radius:5px}
+  header .sp{flex:1}
+  header .stat{display:flex;gap:16px;font-family:var(--mono);font-size:11.5px;color:var(--ink-2)}
+  header .stat b{color:var(--ink);font-weight:650}
+  #stage{position:relative;background:linear-gradient(#DFE9F4,#F3EDE2);border-radius:18px;overflow:hidden;
+    box-shadow:0 2px 10px rgba(16,24,40,.06);min-height:0}
+  #viewport{display:block;width:100%;height:100%}
+  #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .clabel{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer;
+    display:flex;align-items:center;gap:6px;padding:4px 8px 4px 6px;border-radius:8px;background:rgba(255,255,255,.94);
+    box-shadow:0 2px 8px rgba(16,24,40,.18);border:1px solid rgba(14,20,32,.08);white-space:nowrap;
+    font:600 11px/1.2 -apple-system,"PingFang SC",sans-serif;color:var(--ink);transition:box-shadow .15s,transform .15s}
+  .clabel:hover{box-shadow:0 4px 16px rgba(16,24,40,.24);transform:translate(-50%,-100%) scale(1.04)}
+  .clabel.on{background:var(--brand);color:#fff;border-color:transparent}
+  .clabel .c{font-family:var(--mono);font-size:10px;opacity:.9}
+  .clabel .pin{width:7px;height:7px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 3px rgba(10,89,247,.18)}
+  .clabel.on .pin{background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.3)}
+  #layers{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:70%}
+  .chip{pointer-events:auto;cursor:pointer;user-select:none;font-size:11.5px;font-weight:600;color:var(--ink-2);
+    background:rgba(255,255,255,.92);border:1px solid rgba(14,20,32,.08);padding:5px 10px;border-radius:999px;
+    box-shadow:0 1px 3px rgba(16,24,40,.08);transition:all .15s}
+  .chip.on{background:var(--brand);color:#fff;border-color:transparent;box-shadow:0 3px 10px rgba(10,89,247,.28)}
+  .chip:hover{transform:translateY(-1px)}
+  #audit{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .auditcard{background:rgba(255,255,255,.94);border-radius:10px;padding:6px 10px;box-shadow:0 2px 8px rgba(16,24,40,.12);
+    display:flex;gap:12px;font-size:11px;color:var(--ink-2)}
+  .auditcard b{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+  .auditcard .blue{color:var(--brand)} .auditcard .purple{color:var(--brand-2)} .auditcard .red{color:var(--danger)}
+  #hint{position:absolute;left:12px;bottom:12px;font-size:11px;color:var(--ink-2);background:rgba(255,255,255,.86);
+    padding:5px 9px;border-radius:7px;box-shadow:0 1px 4px rgba(16,24,40,.1)}
+  #err{position:absolute;right:12px;bottom:12px;max-width:52%;max-height:40%;overflow:auto;display:none;
+    background:rgba(255,240,238,.97);border:1px solid rgba(232,64,38,.35);color:#8A2A18;border-radius:10px;
+    padding:8px 10px;font:11px/1.45 var(--mono);white-space:pre-wrap;box-shadow:0 6px 20px rgba(16,24,40,.16)}
+  aside{min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding-right:2px}
+  .card{background:var(--card);border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.05);padding:12px 14px}
+  .card h3{margin:0 0 8px;font-size:12px;font-weight:650;letter-spacing:.01em;color:var(--ink);display:flex;align-items:center;gap:6px}
+  .card h3 span{margin-left:auto;font:500 10.5px var(--mono);color:var(--ink-3)}
+  .kpi{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .kpi div{background:#F7F8FA;border-radius:9px;padding:7px 9px}
+  .kpi em{display:block;font-style:normal;font-size:10.5px;color:var(--ink-3);margin-bottom:2px}
+  .kpi b{font:650 15px/1.1 var(--mono);letter-spacing:-.02em}
+  table{width:100%;border-collapse:collapse;font-size:11px}
+  td{padding:4px 2px;border-bottom:1px solid var(--line);color:var(--ink-2)}
+  td:last-child{text-align:right;font-family:var(--mono);color:var(--ink)}
+  tr.on td{color:var(--brand);font-weight:650}
+  .bar{height:5px;border-radius:3px;background:#EDEFF2;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;border-radius:3px;background:var(--brand)}
+  #feeds{grid-column:1/3;display:grid;grid-template-columns:repeat(8,1fr);gap:8px;background:var(--card);
+    border-radius:16px;padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.05);min-height:0}
+  .slot{display:flex;flex-direction:column;gap:4px;min-width:0;cursor:pointer;border-radius:8px;padding:3px;transition:background .15s}
+  .slot:hover{background:#F3F6FB}
+  .slot.on{background:rgba(10,89,247,.07);box-shadow:inset 0 0 0 1.5px rgba(10,89,247,.4)}
+  .slot .hd{display:flex;align-items:center;gap:5px;font:600 10.5px var(--mono);color:var(--ink-2)}
+  .slot .hd .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 10px -apple-system,"PingFang SC",sans-serif;color:var(--ink-3)}
+  .slot .cv{position:relative;width:100%;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#0F1620}
+  .slot canvas{width:100%;height:100%;display:block}
+  .slot .det{font:500 9.5px var(--mono);color:var(--ink-3);display:flex;gap:6px}
+  .slot .det b{color:var(--ink)}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+  .btn{cursor:pointer;border:1px solid rgba(14,20,32,.1);background:#fff;border-radius:8px;padding:6px 10px;
+    font:600 11.5px -apple-system,"PingFang SC",sans-serif;color:var(--ink-2);transition:all .15s}
+  .btn:hover{border-color:rgba(10,89,247,.4);color:var(--brand)}
+  .btn.pri{background:var(--brand);border-color:transparent;color:#fff}
+  #status{font:10.5px/1.5 var(--mono);color:var(--ink-3);white-space:pre-wrap;max-height:120px;overflow:auto}
+  .tag{display:inline-block;font:600 9.5px var(--mono);padding:2px 5px;border-radius:4px;background:rgba(10,89,247,.09);color:var(--brand)}
+  .tag.red{background:rgba(232,64,38,.1);color:var(--danger)}
+  .tag.purple{background:rgba(115,38,255,.1);color:var(--brand-2)}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/": "./vendor/addons/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="t"><span class="dot"></span>巴黎·共和国广场 · 数字孪生<span class="sim">SIMULATION · 推演</span></div>
+    <div class="sp"></div>
+    <div class="stat" id="hud">
+      <span>FPS <b id="s-fps">–</b></span>
+      <span>人数 <b id="s-persons">–</b></span>
+      <span>覆盖 <b id="s-cov">–</b></span>
+      <span>盲区 <b id="s-blind">–</b></span>
+      <span>重叠 <b id="s-ov">–</b></span>
+      <span>FEED <b id="s-feed">–</b></span>
+      <span>时钟 <b id="s-clock">–</b></span>
+    </div>
+  </header>
+
+  <div id="stage">
+    <canvas id="viewport"></canvas>
+    <div id="labels"></div>
+    <div id="layers"></div>
+    <div id="audit" style="position:absolute;right:12px;top:12px;">
+      <div class="auditcard">
+        <span>覆盖 <b class="blue" id="a-cov">–</b></span>
+        <span>重叠 <b class="purple" id="a-ov">–</b></span>
+        <span>盲区 <b class="red" id="a-blind">–</b></span>
+        <span>审计 <b id="a-area">–</b></span>
+      </div>
+    </div>
+    <div id="hint">拖拽旋转 · 滚轮缩放 · 点击相机标记/下方视频条切换 · 当前 <b id="hint-cam">全局</b></div>
+    <div id="err"></div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h3>覆盖审计 <span id="audit-scope">place-de-la-republique</span></h3>
+      <div class="kpi">
+        <div><em>广场面积</em><b id="k-area">–</b></div>
+        <div><em>覆盖</em><b id="k-cov" style="color:var(--brand)">–</b></div>
+        <div><em>重叠 ≥2 路</em><b id="k-ov" style="color:var(--brand-2)">–</b></div>
+        <div><em>盲区</em><b id="k-blind" style="color:var(--danger)">–</b></div>
+      </div>
+      <div class="bar"><i id="k-bar" style="width:0%"></i></div>
+      <table id="cam-table" style="margin-top:8px"></table>
+    </div>
+
+    <div class="card">
+      <h3>图层</h3>
+      <div class="btns" id="layer-btns"></div>
+    </div>
+
+    <div class="card">
+      <h3>阶段 / 巡检</h3>
+      <div class="btns" id="phase-btns"></div>
+      <div class="btns" style="margin-top:8px">
+        <div class="btn pri" id="btn-shot">截图 JPEG</div>
+        <div class="btn" id="btn-reset">重置视角</div>
+        <div class="btn" id="btn-overview">全局俯瞰</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>运行状态 <span id="build-tag"></span></h3>
+      <div id="status">初始化…</div>
+    </div>
+  </aside>
+
+  <div id="feeds"></div>
+</div>
+
+<script type="module" src="./js/dev-scene.js"></script>
+</body>
+</html>

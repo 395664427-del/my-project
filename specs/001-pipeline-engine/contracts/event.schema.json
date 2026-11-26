@@ -1,0 +1,1187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/001-pipeline-engine/contracts/event.schema.json",
+  "title": "九问百目 · 事件 JSON（events.json）",
+  "$comment": "设计依据：docs/视频异常事件分析Agent平台方案.md §6.1（字段结构基线）+ spec.md FR-028~035/FR-052 + .specify/memory/constitution.md Principle I/IV/V。本文件是事件的唯一机器可校验口径：字段名严格沿用 §6.1，条件约束是对 §6.1 的『补全』而非改写。校验单个事件对象时使用 `#/$defs/Event`；校验产物文件 runs/<video_hash>/events.json 时使用根 schema。全文件 additionalProperties:false，扩展一律走显式 `extensions` 字段。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "video_id",
+    "run_id",
+    "generated_at",
+    "events"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[123]\\.\\d+$",
+      "$comment": "写入 3.0；读取器同时接受 1.x/2.x/3.x（008 event-v3.md §6）。"
+    },
+    "video_id": {
+      "type": "string",
+      "minLength": 1,
+      "$comment": "= VideoProfile.video_id（source_sha256 前 12 位）。"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "$comment": "本次运行标识；与 runs/<video_hash>/run_log.json 的 run_id 一致（可追溯，FR-049）。"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Event"
+      },
+      "$comment": "包含全部事件（含不可进正文的疑似/证据不全事件）；是否进报告正文由 Event.reportable 派生属性与 Report 契约决定（宪法 I、SC-007）。"
+    },
+    "extensions": {
+      "$ref": "#/$defs/Extensions"
+    },
+    "scenario_pack": {
+      "type": "string"
+    },
+    "lang": {
+      "enum": [
+        "zh",
+        "en"
+      ]
+    }
+  },
+  "$defs": {
+    "Extensions": {
+      "type": "object",
+      "description": "显式扩展位：新字段只允许加在这里，且下游必须容忍未知键。禁止用开放对象（additionalProperties:true）改造主体字段。",
+      "$comment": "宪法「规格先于代码」+ 006 的 extend, never rename：扩展不改既有字段语义。",
+      "additionalProperties": true
+    },
+    "Event": {
+      "title": "Event（事件）",
+      "type": "object",
+      "required": [
+        "event_id",
+        "video_id",
+        "type",
+        "level",
+        "severity",
+        "suspected",
+        "t_start",
+        "t_end",
+        "t_contact_est",
+        "entities",
+        "evidence",
+        "confidence",
+        "rationale",
+        "human_review",
+        "name_zh",
+        "name_en",
+        "guidance_zh",
+        "guidance_en",
+        "limitations",
+        "contradictions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "如 evt_003（§6.1）。"
+        },
+        "video_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "collision",
+            "scratch",
+            "near_miss",
+            "abnormal_stop"
+          ],
+          "$comment": "FR-031：至少覆盖这四类。collision/scratch 为接触类，near_miss 为险情类，abnormal_stop 为异常停车/静止类。"
+        },
+        "level": {
+          "enum": [
+            "event",
+            "hazard"
+          ],
+          "$comment": "宪法「评测契约」两级标签：event=事件级（有实质后果）、hazard=险情级（无后果的危险行为）。gt_v2 同口径，两级分开计算指标；collision/scratch→event，near_miss→hazard，abnormal_stop 由场景包 event_types[].level 给出。"
+        },
+        "severity": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ],
+          "$comment": "§6.1；取值必须存在于 ScenarioPack.severity_levels（FR-053）。"
+        },
+        "suspected": {
+          "type": "boolean",
+          "$comment": "FR-030：L4 定量测量完成前不得定型 collision，只能 suspected=true。suspected=true ⇒ human_review 必须为 true（宪法 I）。"
+        },
+        "t_start": {
+          "type": "number",
+          "minimum": 0,
+          "$comment": "秒；基准 = 解码实测帧数/fps（FR-001）。"
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_contact_est": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "$comment": "§6.1：接触时刻估计。near_miss/abnormal_stop 无接触，必须为 null。"
+        },
+        "entities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Entity"
+          },
+          "$comment": "FR-032：至少一个实体且必须为锚定描述（禁止裸指代）。"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence",
+          "$comment": "宪法 I：三元组证据；任一为空 ⇒ 事件不得进报告正文（Report 契约）。"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "$comment": "§6.1。"
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "§6.1：判定理由，必须可追溯到具体帧号与数值；禁止『我觉得/可能存在』式表述（宪法 I）。措辞仅限于『初步线索/建议人工复核』（FR-040）。"
+        },
+        "human_review": {
+          "type": "boolean",
+          "$comment": "§6.1：是否建议人工复核。产品红线：报告只出初步线索，不替代人工认定（FR-040）。"
+        },
+        "name_zh": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "FR-052/宪法 IV：事件名中文（非空）。"
+        },
+        "name_en": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "FR-052/宪法 IV：事件名英文（非空）；与 name_zh 同源，缺一即校验失败。"
+        },
+        "guidance_zh": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "FR-052/宪法 IV：处置指引中文（来自场景包 guidance_zh）。"
+        },
+        "guidance_en": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "FR-052/宪法 IV：处置指引英文（来自场景包 guidance_en）。"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LimitationCode"
+          },
+          "uniqueItems": true,
+          "$comment": "FR-038/宪法 V：低置信度、伪影嫌疑、档位未实现、阶段被跳过、测量退化等；每一项都必须同时出现在报告『已知局限』章节（不得静默丢弃）。"
+        },
+        "contradictions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Contradiction"
+          },
+          "$comment": "FR-023/FR-029：窗口版与连续版矛盾（采信连续版）、模型口供与测量冲突（采信测量）等；冲突必须并列展示供人工判断（宪法 I）。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        },
+        "schema_version": {
+          "type": "string",
+          "pattern": "^[123]\\.\\d+$",
+          "default": "3.0"
+        },
+        "perception": {
+          "$ref": "#/$defs/PerceptionSummary"
+        },
+        "event_type_id": {
+          "type": "string",
+          "default": "",
+          "$comment": "006 event v2：场景包事件类型 id。"
+        },
+        "primitive": {
+          "type": "string",
+          "default": "contact",
+          "$comment": "006 event v2：通用事件原语。"
+        },
+        "label": {
+          "enum": [
+            "event",
+            "near_miss"
+          ],
+          "$comment": "001 的 level 与 008 的 label 是同一语义；写入方两者都写。"
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "接触类事件（collision/scratch）：必须已收口（非疑似），且测量结论必须是 collision、冲击转折成立、间隙归零成立、接触时刻非空（FR-027/FR-030、SC-006、宪法 I：画面重叠≠接触）。",
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "collision",
+                  "scratch"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "suspected": {
+                "const": false
+              },
+              "t_contact_est": {
+                "type": "number"
+              },
+              "evidence": {
+                "properties": {
+                  "measurement": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/Measurement"
+                      },
+                      {
+                        "properties": {
+                          "verdict": {
+                            "const": "collision"
+                          },
+                          "impact_detected": {
+                            "const": true
+                          },
+                          "gap_zeroed": {
+                            "const": true
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "险情类事件（near_miss）：无接触时刻；测量若存在，其结论允许 near_miss（间隙未归零但急剧缩小）或 normal（测量未发现接触——对非接触型险情如越线/急刹而言，这是『无接触证据』而非『无异常』）。测量为 null 仅当 suspected=true。",
+          "if": {
+            "properties": {
+              "type": {
+                "const": "near_miss"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "t_contact_est": {
+                "type": "null"
+              },
+              "evidence": {
+                "properties": {
+                  "measurement": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/Measurement"
+                          },
+                          {
+                            "properties": {
+                              "verdict": {
+                                "enum": [
+                                  "near_miss",
+                                  "normal"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "异常停车/静止类事件（abnormal_stop）：无接触、无接触时刻；测量若存在，其结论必须为 normal（测量未发现接触——异常由静止时长/轨迹规则判定）。测量为 null 仅当 suspected=true。",
+          "if": {
+            "properties": {
+              "type": {
+                "const": "abnormal_stop"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "t_contact_est": {
+                "type": "null"
+              },
+              "evidence": {
+                "properties": {
+                  "measurement": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "allOf": [
+                          {
+                            "$ref": "#/$defs/Measurement"
+                          },
+                          {
+                            "properties": {
+                              "verdict": {
+                                "const": "normal"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "疑似必送人工复核（宪法 I：未经 L4 收口只能标疑似，且必须请求人工判断）。",
+          "if": {
+            "properties": {
+              "suspected": {
+                "const": true
+              }
+            },
+            "required": [
+              "suspected"
+            ]
+          },
+          "then": {
+            "properties": {
+              "human_review": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "$comment": "非疑似 = 已收口：三元组证据必须全部非空（FR-028/SC-007、宪法 I）。疑似事件允许证据不全，但此时 reportable=false，只能进报告『已知局限』。",
+          "if": {
+            "properties": {
+              "suspected": {
+                "const": false
+              }
+            },
+            "required": [
+              "suspected"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "properties": {
+                  "frames": {
+                    "minItems": 1
+                  },
+                  "model_quotes": {
+                    "minItems": 1
+                  },
+                  "measurement": {
+                    "not": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "$comment": "跨字段序关系（t_end ≥ t_start、t_start ≤ t_contact_est ≤ t_end）JSON Schema 无法原生表达，由 pydantic 模型（models/event.py）强制；T010 单测覆盖。"
+    },
+    "Entity": {
+      "title": "Entity（涉事实体）",
+      "type": "object",
+      "required": [
+        "entity_id",
+        "desc",
+        "desc_en",
+        "anchor",
+        "role_code",
+        "role_label_zh",
+        "role_label_en",
+        "bbox_track",
+        "track_source",
+        "anchor_consistent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "如 E1；Measurement.entity_refs 引用同一 id。"
+        },
+        "desc": {
+          "type": "string",
+          "minLength": 8,
+          "pattern": "^(画面|镜头|画幅|屏)?(的)?(左上|中上|右上|左中|中央|正中|右中|左下|中下|右下)",
+          "$comment": "FR-032/SC-014：必须为『方位 + 颜色 + 车型/类别』锚定形式，如『画面左上的白色 MPV』。裸指代（如『出租车』）缺少方位前缀，必然不匹配；纯方位词因 minLength 也被拒绝。"
+        },
+        "desc_en": {
+          "type": "string",
+          "minLength": 8,
+          "pattern": "(?i)(upper|mid|lower|center|centre)[\\s-]?(left|center|centre|right)?|\\b(center|centre)\\b",
+          "$comment": "宪法 IV：agent 产物双语。英文同源锚定描述，如『white MPV in the upper-left』；缺一即校验失败（报告语言切换不得出现未翻译实体描述）。"
+        },
+        "anchor": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "role_code": {
+          "enum": [
+            "a_vehicle",
+            "b_vehicle",
+            "other_vehicle",
+            "cyclist",
+            "pedestrian",
+            "object",
+            "unknown"
+          ],
+          "$comment": "FR-040 产品红线：角色标签必须中性。禁止出现责任认定类角色（『责任方』『被撞方』『违规方』）——设计文档 §6.1 的示例写法 A车(责任方初判)/B车(被撞方) 不作为字段口径。"
+        },
+        "role_label_zh": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "AR 标注用中文角色标签，如『A车』（FR-033）。"
+        },
+        "role_label_en": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "AR 标注用英文角色标签，如『Vehicle A』（宪法 IV）。"
+        },
+        "bbox_track": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "description": "t 秒"
+              },
+              {
+                "type": "number",
+                "description": "x"
+              },
+              {
+                "type": "number",
+                "description": "y"
+              },
+              {
+                "type": "number",
+                "description": "w"
+              },
+              {
+                "type": "number",
+                "description": "h"
+              }
+            ],
+            "items": false,
+            "minItems": 5,
+            "maxItems": 5
+          },
+          "$comment": "§6.1 的 [t,x,y,w,h] 轨迹数组；坐标相对源分辨率。允许空数组（无轨迹时仅靠锚定描述，AR 不绘制尾迹）。"
+        },
+        "track_source": {
+          "enum": [
+            "template_match",
+            "model_reported",
+            "manual"
+          ],
+          "$comment": "FR-032：model_reported 的框必须与锚定描述交叉校验（模型会张冠李戴，设计文档教训 7）。"
+        },
+        "anchor_consistent": {
+          "type": "boolean",
+          "$comment": "FR-032 交叉校验结果；false ⇒ 以锚定描述为准并把 entity_anchor_mismatch 写入 Event.limitations（Edge Case「实体归属错误」）。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      }
+    },
+    "Anchor": {
+      "title": "Anchor（锚定三要素）",
+      "type": "object",
+      "required": [
+        "position",
+        "color_zh",
+        "color_en",
+        "category_zh",
+        "category_en"
+      ],
+      "additionalProperties": false,
+      "description": "desc/desc_en 由本对象按词表组装，保证『方位+颜色+车型/类别』可被机器交叉校验，而不是仅靠文本正则。",
+      "properties": {
+        "position": {
+          "enum": [
+            "upper_left",
+            "upper_center",
+            "upper_right",
+            "mid_left",
+            "center",
+            "mid_right",
+            "lower_left",
+            "lower_center",
+            "lower_right"
+          ],
+          "$comment": "九宫格方位码（语言中立）；FR-032 的『方位』要素。"
+        },
+        "color_zh": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "如『白色』；FR-032 的『颜色』要素。"
+        },
+        "color_en": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "如『white』；宪法 IV 双语。"
+        },
+        "category_zh": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "车型/类别，如『MPV』『轿车』『电动车』；取值须属于 ScenarioPack 的类别词表（FR-053）。"
+        },
+        "category_en": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "如『MPV』『sedan』『e-bike』；宪法 IV 双语。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      }
+    },
+    "Evidence": {
+      "title": "Evidence（证据链三元组）",
+      "type": "object",
+      "required": [
+        "frames",
+        "measurement",
+        "model_quotes"
+      ],
+      "additionalProperties": false,
+      "$comment": "宪法 Principle I（NON-NEGOTIABLE）：帧区间 + 测量值 + 模型原话三元组。三个键必须存在（required）；『为空』指空数组或 null。任一为空 ⇒ Event.reportable=false ⇒ 该事件不得进报告正文，只能进『已知局限』（FR-038、SC-007）。",
+      "properties": {
+        "frames": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "$comment": "§6.1 原式：帧图相对路径（订单证据文件）。"
+              },
+              {
+                "$ref": "#/$defs/FrameRef"
+              }
+            ]
+          },
+          "$comment": "帧证据。推荐对象形式以便报告直接引用时刻与帧号；字符串形式为 §6.1 兼容形态。"
+        },
+        "measurement": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Measurement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "null 仅允许出现在 suspected=true 的事件上（L4 未完成/测量退化/预算耗尽）；suspected=false 时 schema 条件分支强制其非 null 且 verdict 自洽（FR-030、SC-006）。"
+        },
+        "model_quotes": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "$comment": "§6.1 原式：原话 + 出处文字，如『间距持续缩小，最终贴近并停顿（v-gap@1.0, <model>）』。"
+              },
+              {
+                "$ref": "#/$defs/ModelQuote"
+              }
+            ]
+          },
+          "$comment": "模型原话：必须保留原文与出处（提示词版本 + 模型名），不得转写、不得翻译（FR-039 双语同源、宪法 I 证据保真）。"
+        }
+      }
+    },
+    "FrameRef": {
+      "title": "FrameRef（帧引用）",
+      "type": "object",
+      "required": [
+        "path",
+        "t_s"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "相对产物目录的帧图路径（FR-051 脱敏：不写绝对路径）。"
+        },
+        "t_s": {
+          "type": "number",
+          "minimum": 0,
+          "$comment": "该帧在源视频中的绝对秒数（实测帧数口径）。"
+        },
+        "frame_index": {
+          "type": "integer",
+          "minimum": 0,
+          "$comment": "源视频帧号（可追溯到具体帧，宪法 I）。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      }
+    },
+    "ModelQuote": {
+      "title": "ModelQuote（模型原话）",
+      "type": "object",
+      "required": [
+        "quote",
+        "stage",
+        "prompt_version",
+        "model",
+        "lang"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "原文照录（不翻译、不润色）。"
+        },
+        "stage": {
+          "enum": [
+            "P1",
+            "P2",
+            "P3",
+            "P4_verify"
+          ],
+          "$comment": "产生本句的阶段。"
+        },
+        "prompt_version": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "FR-041：形如 v-gap@1.0，报告必须记录实际使用版本（宪法 VI）。"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "实际调用的模型标识（由配置读取，不硬编码）。"
+        },
+        "lang": {
+          "enum": [
+            "zh",
+            "en"
+          ],
+          "$comment": "原话语言；英文报告原样引用并据此标注（不翻译）。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      }
+    },
+    "Measurement": {
+      "title": "Measurement（L4 定量测量）",
+      "type": "object",
+      "required": [
+        "method",
+        "methods_used",
+        "fps",
+        "t_start",
+        "t_end",
+        "dx_series",
+        "gap_series",
+        "gap_px_end",
+        "impact_detected",
+        "gap_zeroed",
+        "verdict",
+        "thresholds",
+        "entity_refs",
+        "degraded"
+      ],
+      "additionalProperties": false,
+      "$comment": "FR-025/027/028：零 token 测量产出，事件证据链的收口依据。判据固定：碰撞 = 位移曲线存在冲击型转折 + 间隙归零；险情 = 间隙未归零但急剧缩小；正常 = 平滑无突变。",
+      "properties": {
+        "method": {
+          "enum": [
+            "template_match",
+            "phase_correlate",
+            "gap_scan"
+          ],
+          "$comment": "§6.1 的 method：主导判据方法。"
+        },
+        "methods_used": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "template_match",
+              "phase_correlate",
+              "gap_scan"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "$comment": "FR-025：三类本地测量（模板匹配位移 / 相位相关相对位移 / 像素边界间隙扫描）实际跑过的通道。"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "$comment": "测量帧率（10-24fps）。"
+        },
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "minimum": 0
+        },
+        "dx_series": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "$comment": "FR-025①：模板匹配跟踪质心得到的逐帧位移序列（px，相对测量窗首帧）。"
+        },
+        "dy_series": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "$comment": "可选：纵向位移序列。"
+        },
+        "rel_dx_series": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "$comment": "FR-025②：两目标相对位移序列（相位相关，以背景区块为基准去抖动）。"
+        },
+        "gap_series": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "$comment": "FR-025③：像素边界扫描得到的间隙-时间曲线（px）。"
+        },
+        "gap_px_end": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "$comment": "§6.1 的 gap_px_end：末端间隙（px）。无有效视野（遮挡）或扫描退化时为 null，并在 degraded 中登记原因。"
+        },
+        "impact_detected": {
+          "type": "boolean",
+          "$comment": "FR-027 判据之一：位移曲线存在冲击型转折。"
+        },
+        "gap_zeroed": {
+          "type": "boolean",
+          "$comment": "FR-027 判据之二：间隙归零（gap_px_end ≤ thresholds.gap_zero_px）。"
+        },
+        "verdict": {
+          "enum": [
+            "collision",
+            "near_miss",
+            "normal",
+            "invalid"
+          ],
+          "$comment": "FR-027：三值结论。语义边界——collision=接触成立且冲击转折；near_miss=间隙未归零但急剧缩小；normal=位移平滑无突变且间隙未归零（对非接触型事件表示『测量未发现接触』）。阈值一律取自场景包 l4_criteria（宪法 VII）。"
+        },
+        "thresholds": {
+          "type": "object",
+          "required": [
+            "gap_zero_px",
+            "impact_ratio_min",
+            "shrink_ratio_min"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "gap_zero_px": {
+              "type": "number",
+              "minimum": 0,
+              "$comment": "判定『间隙归零』的像素阈值（来自场景包 L4 判据）。"
+            },
+            "impact_ratio_min": {
+              "type": "number",
+              "minimum": 0,
+              "$comment": "判定『冲击型转折』的位移突变比阈值。"
+            },
+            "shrink_ratio_min": {
+              "type": "number",
+              "minimum": 0,
+              "$comment": "判定『急剧缩小』的间隙收缩比阈值。"
+            }
+          },
+          "$comment": "宪法 VII：判据阈值必须来自场景包，管线代码不得内联领域参数。"
+        },
+        "entity_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "$comment": "涉事实体 id，对应 Event.entities[].entity_id（同一事件的测量与实体必须可互指）。"
+        },
+        "background_block": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number"
+            },
+            "h": {
+              "type": "number"
+            },
+            "t_range": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "$comment": "相位相关去抖的基准区块（高梯度+低时间方差）；null 表示无需/未能选取（后者须在 degraded 记 no_background_block）。"
+        },
+        "degraded": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "low_contrast",
+              "night",
+              "view_occluded",
+              "no_background_block",
+              "target_lost",
+              "tracking_frozen"
+            ]
+          },
+          "uniqueItems": true,
+          "$comment": "FR-025 退化登记（宪法 V 诚实降级）：夜间/低对比度/遮挡等必须留痕，run_log.json 与报告『已知局限』同时引用。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        },
+        "validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown"
+          ],
+          "default": "unknown"
+        },
+        "invalid_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "identity_not_distinct",
+            "scale_jump",
+            "insufficient_track_coverage",
+            "gap_scan_degenerate",
+            "calibration_missing",
+            "camera_motion_uncompensated",
+            "model_unavailable",
+            "budget_skipped",
+            null
+          ]
+        },
+        "track_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "metric_gap_min_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "metric_gap_end_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ttc_min_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "pet_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "metric_valid": {
+          "type": "boolean",
+          "default": false
+        },
+        "track_coverage": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "identity_distinct": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "post_impact_cue": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "deceleration",
+              "yaw_change",
+              "fall_aspect",
+              "stop",
+              "debris",
+              "sustained_contact",
+              "loss_of_control"
+            ]
+          }
+        }
+      }
+    },
+    "LimitationCode": {
+      "enum": [
+        "measurement_unavailable",
+        "measurement_degraded_low_contrast",
+        "measurement_degraded_occluded",
+        "measurement_degraded_no_background_block",
+        "low_confidence",
+        "artifact_suspected",
+        "entity_anchor_mismatch",
+        "level_unavailable",
+        "stage_skipped_budget",
+        "resolution_insufficient",
+        "config_validity_unproven",
+        "small_sample_control_baseline",
+        "parse_failed_after_retry"
+      ],
+      "$comment": "FR-038/宪法 V：局限代码表（语言中立，报告按语言经 i18n 渲染）。level_unavailable=Gap 目标档未实现（L3b/L3c）；stage_skipped_budget=预算降级链末端仍不足；config_validity_unproven=该档未在已知正/负样本上验证有效（FR-021）。"
+    },
+    "Contradiction": {
+      "type": "object",
+      "required": [
+        "code",
+        "note",
+        "resolution"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "window_vs_continuity",
+            "model_vs_measurement",
+            "signal_vs_model"
+          ],
+          "$comment": "FR-023（窗口版 vs 连续版）、FR-029（模型口供 vs 测量）、FR-008（免费信号 vs 模型滑窗）。"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "矛盾内容摘要（含双方原话/数值）。"
+        },
+        "resolution": {
+          "enum": [
+            "continuity_preferred",
+            "measurement_preferred",
+            "unresolved"
+          ],
+          "$comment": "采信规则固定：window_vs_continuity→continuity_preferred（FR-023）；model_vs_measurement→measurement_preferred（FR-029、宪法 I）；未解者 unresolved 并建议人工复核。"
+        },
+        "extensions": {
+          "$ref": "#/$defs/Extensions"
+        }
+      }
+    },
+    "PerceptionSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scene_route_id",
+        "camera_mode",
+        "scene_type",
+        "calibration_status",
+        "measurement_validity",
+        "track_ids",
+        "post_impact_cue"
+      ],
+      "properties": {
+        "scene_route_id": {
+          "type": "string"
+        },
+        "camera_mode": {
+          "enum": [
+            "fixed",
+            "dashcam",
+            "ptz",
+            "drone",
+            "handheld",
+            "unknown"
+          ]
+        },
+        "scene_type": {
+          "enum": [
+            "intersection",
+            "highway",
+            "tunnel",
+            "parking",
+            "other",
+            "unknown"
+          ]
+        },
+        "calibration_status": {
+          "enum": [
+            "uncalibrated",
+            "valid",
+            "invalid"
+          ]
+        },
+        "measurement_validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown"
+          ]
+        },
+        "invalid_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "identity_not_distinct",
+            "scale_jump",
+            "insufficient_track_coverage",
+            "gap_scan_degenerate",
+            "calibration_missing",
+            "camera_motion_uncompensated",
+            "model_unavailable",
+            "budget_skipped",
+            null
+          ]
+        },
+        "track_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "gap_min_px": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "gap_min_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ttc_min_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "post_impact_cue": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "deceleration",
+              "yaw_change",
+              "fall_aspect",
+              "stop",
+              "debris",
+              "sustained_contact",
+              "loss_of_control"
+            ]
+          }
+        },
+        "perception_ref": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

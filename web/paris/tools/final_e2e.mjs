@@ -1,0 +1,18 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1400,height:880}});
+const errs=[];page.on('console',m=>{const t=m.text();if(t.includes('error')||t.includes('失败'))errs.push(t.slice(0,120));});page.on('pageerror',e=>errs.push('E '+e.message.slice(0,120)));
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&speed=8',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(6000);
+const init=await page.evaluate(()=>({s:window.__PARIS__.getState(),glb:window.__PARIS__.runtime.scene?.getStats?.().usingGlb,audit:window.__PARIS__.runtime.scene?.getAudit?.()}));
+console.log('INIT',JSON.stringify(init).slice(0,500));
+await page.evaluate(()=>window.__PARIS__.runtime.audio?.setMuted?.(true));
+await page.waitForTimeout(28000);
+const clash=await page.evaluate(()=>({ph:window.__PARIS__.runtime.phaseIndex,msgs:document.querySelectorAll('.msg').length,ev:!!document.querySelector('#evImg')?.getAttribute('src'),recs:document.querySelectorAll('[class*="rec"]').length}));
+console.log('CLASH',JSON.stringify(clash));
+const rep=await page.evaluate(async()=>{const a=window.__PARIS__.runtime.agent; if(!a.generateReport)return{err:'mock'};window.__PARIS__.ui.openCamera?.('cam-03'); const p=await a.generateReport(); await new Promise(r=>setTimeout(r,600)); const d=document.querySelector('#reportDrawer');const f=document.querySelector('#rdFrame');return{html:(p?.html||'').length,ev:p?.evidenceCount,drawer:d?{hidden:d.hidden,w:d.getBoundingClientRect().width}:null,title:(f?.srcdoc||'').match(/<title>([^<]*)<\/title>/)?.[1],body:document.body.className};});
+console.log('REPORT',JSON.stringify(rep));
+const cmd=await page.evaluate(async()=>{const a=window.__PARIS__.runtime.agent;const r=await Promise.race([a.command('预测未来十分钟人流并给出警力建议'),new Promise(res=>setTimeout(()=>res({timeout:true}),7000))]);return{timeout:!!r?.timeout,intent:r?.intent,text:(r?.text||'').slice(0,120)};});
+console.log('CMD',JSON.stringify(cmd));
+console.log('ERRS',JSON.stringify(errs.slice(0,5)));
+await browser.close();

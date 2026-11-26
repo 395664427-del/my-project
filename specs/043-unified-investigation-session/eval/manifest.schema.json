@@ -1,0 +1,689 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/evaluation-manifest.schema.json",
+  "title": "InvestigationEvaluationManifestV2",
+  "description": "Frozen v2 dataset, source-group split, arm registry, taxonomy, quotas, budget and metric definitions. v1/v2 results and costs are never mixed. Media and answers remain in separate controlled artifacts. Cross-document uniqueness, group membership, split/hash isolation, actual quotas, annotation coverage and per-call count relations require scripts/check_investigation_eval_manifest.py; schema alone is insufficient.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "dataset_id",
+    "dataset_version",
+    "annotation_protocol",
+    "comparison_protocol",
+    "threshold_set",
+    "previous_threshold_set",
+    "case_refs",
+    "source_groups",
+    "taxonomy",
+    "quotas",
+    "arms",
+    "budget_policy",
+    "metrics",
+    "annotation_acceptance",
+    "freeze"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "dataset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataset_version": {
+      "const": "043-independent-gt@2"
+    },
+    "annotation_protocol": {
+      "const": "043-annotation-protocol@2"
+    },
+    "comparison_protocol": {
+      "const": "043-evaluation-protocol@2"
+    },
+    "threshold_set": {
+      "$ref": "#/$defs/VersionedRef"
+    },
+    "previous_threshold_set": {
+      "$ref": "#/$defs/VersionedRef"
+    },
+    "case_refs": {
+      "type": "array",
+      "minItems": 80,
+      "maxItems": 80,
+      "items": {
+        "$ref": "#/$defs/CaseRef"
+      },
+      "uniqueItems": true
+    },
+    "source_groups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_group_id",
+          "split",
+          "content_hashes",
+          "scene_ids",
+          "case_ids"
+        ],
+        "properties": {
+          "source_group_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "split": {
+            "enum": [
+              "dev",
+              "test"
+            ]
+          },
+          "content_hashes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Fa-f0-9]{64}$"
+            }
+          },
+          "scene_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "case_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^case_[A-Za-z0-9_-]+$"
+            }
+          }
+        }
+      },
+      "uniqueItems": true
+    },
+    "taxonomy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "taxonomy_ref",
+        "version",
+        "label_universe"
+      ],
+      "properties": {
+        "taxonomy_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label_universe": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.-]{0,127}$"
+          }
+        }
+      }
+    },
+    "quotas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "dev",
+        "test",
+        "per_type_per_split",
+        "multi_segment_temporal_state",
+        "action_outcome_adversarial"
+      ],
+      "properties": {
+        "total": {
+          "const": 80
+        },
+        "dev": {
+          "const": 40
+        },
+        "test": {
+          "const": 40
+        },
+        "per_type_per_split": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "temporal_state",
+            "object_relation",
+            "repeat_attribution",
+            "adversarial"
+          ],
+          "properties": {
+            "temporal_state": {
+              "const": 10
+            },
+            "object_relation": {
+              "const": 10
+            },
+            "repeat_attribution": {
+              "const": 10
+            },
+            "adversarial": {
+              "const": 10
+            }
+          }
+        },
+        "multi_segment_temporal_state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total",
+            "dev",
+            "test",
+            "min_transitions",
+            "min_segments"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 8
+            },
+            "dev": {
+              "type": "integer",
+              "minimum": 4
+            },
+            "test": {
+              "type": "integer",
+              "minimum": 4
+            },
+            "min_transitions": {
+              "const": 2
+            },
+            "min_segments": {
+              "const": 3
+            }
+          }
+        },
+        "action_outcome_adversarial": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total",
+            "dev",
+            "test",
+            "each_tag_per_split",
+            "tags"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 10
+            },
+            "dev": {
+              "type": "integer",
+              "minimum": 5
+            },
+            "test": {
+              "type": "integer",
+              "minimum": 5
+            },
+            "each_tag_per_split": {
+              "const": 1
+            },
+            "tags": {
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "appearance_not_process",
+                  "residual_trace_not_outcome",
+                  "presence_or_contact_not_action",
+                  "afterstate_not_ongoing",
+                  "action_not_success"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "arms": {
+      "type": "array",
+      "minItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "arm_id",
+          "arm_class",
+          "protocol_modes",
+          "model_snapshot_id",
+          "budget_policy_ref",
+          "verification_policy",
+          "execution_mode",
+          "input_mode",
+          "eligible_for_controlled_uplift",
+          "parameters_hash",
+          "provider_manifest_ref"
+        ],
+        "properties": {
+          "arm_id": {
+            "enum": [
+              "unified",
+              "single_frame",
+              "uniform_frames",
+              "fixed_window_pipeline",
+              "dense_full_clip",
+              "no_memory",
+              "no_index",
+              "no_verifier",
+              "provider_real",
+              "mutation"
+            ]
+          },
+          "arm_class": {
+            "enum": [
+              "unified",
+              "simple_baseline",
+              "ablation",
+              "provider_comparison",
+              "mutation"
+            ]
+          },
+          "protocol_modes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "fresh_independent",
+                "longitudinal_memory",
+                "non_independent_regression"
+              ]
+            }
+          },
+          "model_snapshot_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "budget_policy_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "verification_policy": {
+            "type": "string",
+            "minLength": 1
+          },
+          "execution_mode": {
+            "enum": [
+              "real",
+              "mock",
+              "replay"
+            ]
+          },
+          "input_mode": {
+            "enum": [
+              "native_video",
+              "fixed_frames",
+              "agent_tools",
+              "provider_pipeline"
+            ]
+          },
+          "eligible_for_controlled_uplift": {
+            "type": "boolean"
+          },
+          "parameters_hash": {
+            "type": "string",
+            "minLength": 8
+          },
+          "provider_manifest_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "arm_id": {
+                  "const": "no_memory"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "protocol_modes": {
+                  "contains": {
+                    "const": "longitudinal_memory"
+                  },
+                  "not": {
+                    "contains": {
+                      "const": "fresh_independent"
+                    }
+                  }
+                },
+                "eligible_for_controlled_uplift": {
+                  "const": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "arm_id": {
+                  "const": "provider_real"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "arm_class": {
+                  "const": "provider_comparison"
+                },
+                "execution_mode": {
+                  "const": "real"
+                },
+                "eligible_for_controlled_uplift": {
+                  "const": false
+                },
+                "provider_manifest_ref": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "arm_class": {
+                  "const": "simple_baseline"
+                },
+                "protocol_modes": {
+                  "contains": {
+                    "const": "fresh_independent"
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "eligible_for_controlled_uplift": {
+                  "const": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      "uniqueItems": true
+    },
+    "budget_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy_ref",
+        "strategy_sha256",
+        "per_case_limits_ref",
+        "per_case_limits_sha256"
+      ],
+      "properties": {
+        "policy_ref": {
+          "const": "043-eval-budget@1"
+        },
+        "strategy_sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "per_case_limits_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "per_case_limits_sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "primary_match_iou",
+        "diagnostic_match_iou",
+        "boundary_p95_algorithm",
+        "selective_risk_coverage",
+        "cluster_key",
+        "recompute_matching_per_bootstrap_replicate"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primary_match_iou": {
+          "const": 0.5
+        },
+        "diagnostic_match_iou": {
+          "type": "array",
+          "contains": {
+            "const": 0.1
+          },
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "boundary_p95_algorithm": {
+          "const": "numpy.percentile_linear"
+        },
+        "selective_risk_coverage": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "cluster_key": {
+          "const": "source_group_id"
+        },
+        "recompute_matching_per_bootstrap_replicate": {
+          "const": true
+        }
+      }
+    },
+    "annotation_acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base_double_annotation_unique_cases",
+        "additional_dev_multi_segment_cases",
+        "additional_dev_multi_segment_case_ids",
+        "double_annotation_unique_cases",
+        "double_annotation_coverage",
+        "adjudication_coverage",
+        "original_annotations_preserved",
+        "instance_mapping_preserved"
+      ],
+      "properties": {
+        "base_double_annotation_unique_cases": {
+          "const": 50
+        },
+        "additional_dev_multi_segment_cases": {
+          "const": 4
+        },
+        "double_annotation_unique_cases": {
+          "const": 54
+        },
+        "double_annotation_coverage": {
+          "const": 1.0
+        },
+        "adjudication_coverage": {
+          "const": 1.0
+        },
+        "original_annotations_preserved": {
+          "const": true
+        },
+        "instance_mapping_preserved": {
+          "const": true
+        },
+        "additional_dev_multi_segment_case_ids": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^case_[A-Za-z0-9_-]+$"
+          },
+          "description": "Exactly four dev multi-segment cases selected for additional double annotation. Additional multi-segment cases beyond these IDs do not change the 54-case scope."
+        }
+      }
+    },
+    "freeze": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "manifest_sha256",
+        "frozen_by",
+        "frozen_at",
+        "change_log_ref"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "draft",
+            "frozen",
+            "blocked"
+          ]
+        },
+        "manifest_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "frozen_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "frozen_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "change_log_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "frozen"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "manifest_sha256": {
+                "type": "string"
+              },
+              "frozen_by": {
+                "type": "string"
+              },
+              "frozen_at": {
+                "type": "string"
+              },
+              "change_log_ref": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "VersionedRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "content_sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        }
+      }
+    },
+    "CaseRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "path",
+        "content_sha256",
+        "source_group_id",
+        "split"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "pattern": "^case_[A-Za-z0-9_-]+$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "source_group_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "split": {
+          "enum": [
+            "dev",
+            "test"
+          ]
+        }
+      }
+    }
+  }
+}

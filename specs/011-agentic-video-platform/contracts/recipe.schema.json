@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/011-agentic-video-platform/contracts/recipe.schema.json",
+  "title": "RecipeSpec（声明式技能）",
+  "$comment": "Recipe 是声明式 DAG：步骤引用能力，声明依赖、条件、预算、检查点与失败策略。执行受预算/超时/重试/并发上限约束。",
+  "type": "object",
+  "required": [
+    "recipe_id",
+    "version",
+    "pack_id",
+    "display_name",
+    "inputs",
+    "outputs",
+    "steps",
+    "budgets",
+    "checkpoints",
+    "on_failure",
+    "maturity"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "recipe_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z0-9]+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "pack_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "display_name": {
+      "$ref": "#/$defs/localizedText"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ioSpec"
+      },
+      "minItems": 1
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ioSpec"
+      },
+      "minItems": 1
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/step"
+      },
+      "minItems": 1
+    },
+    "budgets": {
+      "type": "object",
+      "required": [
+        "max_cost_usd",
+        "max_wall_s",
+        "max_frames",
+        "max_calls"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "max_cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_wall_s": {
+          "type": "number",
+          "minimum": 1
+        },
+        "max_frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_calls": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "checkpoints": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^after:[a-z][a-z0-9_]*$"
+      },
+      "uniqueItems": true
+    },
+    "on_failure": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/failurePolicy"
+      }
+    },
+    "maturity": {
+      "enum": [
+        "draft",
+        "shadow",
+        "assisted",
+        "auto"
+      ]
+    },
+    "compatible_pack_versions": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": [
+        "zh",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ioSpec": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "required"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default": {}
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "id",
+        "use"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "use": {
+          "type": "string",
+          "minLength": 1
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "uniqueItems": true
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "budget": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "checkpoint": {
+          "type": "boolean"
+        },
+        "on_failure": {
+          "$ref": "#/$defs/failurePolicy"
+        }
+      }
+    },
+    "failurePolicy": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "retry",
+            "degrade",
+            "stop",
+            "replan",
+            "ask_user"
+          ]
+        },
+        "max_retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fallback": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/$defs/localizedText"
+        }
+      }
+    }
+  }
+}

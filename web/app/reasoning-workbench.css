@@ -1,0 +1,131 @@
+/* 012 推理工作台：与现有控制台共用 token，不引入第二套视觉语言。 */
+.chat-main{position:relative;}
+.chat-main.reason-open{overflow:hidden;}
+.reason-workbench{position:absolute;z-index:32;right:0;top:0;bottom:0;width:480px;max-width:100%;
+  display:flex;flex-direction:column;background:var(--h-card,var(--surface));border-left:1px solid var(--h-line,var(--line));
+  box-shadow:var(--h-sh-3,var(--sh-2));}
+.reason-workbench[hidden]{display:none;}
+.rw-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--h-line,var(--line));}
+.rw-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;color:var(--brand-ink);min-width:0;}
+.rw-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--h-line,var(--line));background:rgba(0,0,0,.018);}
+.rw-tabs{display:inline-flex;gap:2px;margin:10px 16px 2px;padding:3px;border-radius:var(--h-r-sm,10px);background:rgba(0,0,0,.045);width:fit-content;}
+.rw-tabs button{height:27px;padding:0 11px;border:none;border-radius:8px;background:transparent;color:var(--ink-2);font-size:12px;font-weight:500;box-shadow:none;}
+.rw-tabs button:hover{color:var(--ink);}
+.rw-tabs button.on{color:var(--ink);background:var(--h-card,#fff);font-weight:600;box-shadow:0 1px 3px rgba(16,24,40,.12);}
+.rw-body{flex:1;min-height:0;overflow-y:auto;padding:12px 16px 24px;}
+.rw-section{padding:12px 0;border-bottom:1px solid var(--line);}
+.rw-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px;font-size:12px;color:var(--ink-2);}
+.rw-section-head select{width:auto;height:28px;padding:0 8px;font-size:11px;}
+.rw-video{display:block;width:100%;aspect-ratio:16/9;background:var(--stage-1);border-radius:var(--r-md);object-fit:contain;}
+.rw-video-wrap{position:relative;border-radius:var(--r-md);overflow:hidden;background:var(--stage-1);}
+.rw-hud-boxlayer{position:absolute;pointer-events:none;z-index:2;overflow:hidden;}
+.rw-hud-boxes{position:absolute;inset:0;width:100%;height:100%;display:block;}
+.rw-hud-tags{position:absolute;inset:0;pointer-events:none;}
+.rw-box-tag{position:absolute;transform:translateY(-100%);padding:1px 5px;border-radius:4px 4px 4px 0;background:var(--brand);color:#fff;font:600 10px/1.35 var(--mono);white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(16,24,40,.25);}
+.rw-box-tag.below{transform:translateY(2px);border-radius:0 4px 4px 4px;}
+.rw-hud-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;}
+.rw-hud-toolbar-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.rw-gallery{margin-top:10px;}
+.rw-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;align-items:start;}
+.rw-gallery-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;background:var(--surface-3);}
+.rw-gallery-stage{position:relative;width:100%;background:var(--stage-1);overflow:hidden;}
+.rw-gallery-stage img{display:block;width:100%;height:auto;}
+.rw-gallery-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 7px;font-size:10.5px;background:var(--surface);border-top:1px solid var(--line);}
+.rw-hud{position:absolute;inset:0;pointer-events:none;z-index:3;}
+.rw-hud-empty{display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;background:rgba(12,18,28,.35);}
+/* 左下角小信息板：对齐既有 AR 证据工作台（hud-panel）的形态——不拉横幅、不铺长文。 */
+.rw-hud-panel{position:absolute;left:12px;bottom:12px;max-width:min(420px,48%);padding:8px 10px;border-radius:10px;
+  background:rgba(12,18,28,.78);backdrop-filter:blur(6px);color:#DCE6F5;font-size:11px;line-height:1.45;
+  display:flex;flex-direction:column;gap:3px;}
+.rw-hud-row{display:flex;align-items:center;gap:8px;min-width:0;}
+.rw-hud-row .mono{font:10.5px var(--mono);color:#C4D4EE;white-space:nowrap;}
+.rw-hud-nowtxt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#EDF3FB;}
+.rw-hud-legend{font-size:9.5px;color:#9FB2CC;gap:10px;}
+.rw-hud-legend span{display:inline-flex;align-items:center;}
+.rw-hud-legend i{width:6px;height:6px;border-radius:2px;display:inline-block;margin-right:4px;}
+.rw-hud-legend i.fine{background:#22c55e;}
+.rw-hud-legend i.index{background:#3b82f6;}
+.rw-hud-legend i.gap{background:#f59e0b;}
+.rw-hud-legend i.obs{background:#0A59F7;}
+.rw-rounds{display:flex;flex-direction:column;gap:6px;}
+.rw-round{padding:8px 9px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-3);font-size:11.5px;line-height:1.55;}
+.rw-round b{font-size:11.5px;}
+.rw-report-doc .rw-report-block{margin-top:13px;}
+.rw-report-doc h4{margin:0 0 6px;font-size:11.5px;color:var(--ink-2);}
+.rw-chain{display:flex;flex-direction:column;gap:5px;}
+.rw-chain-node{display:grid;grid-template-columns:52px 52px 1fr;align-items:start;gap:6px;font-size:11px;line-height:1.5;}
+.rw-chain-node .mono{color:var(--faint);}
+/* 时间轴：覆盖条带 + 观察条带 + 引用刻度 + 播放头（对齐 AR 证据工作台时间轴形态） */
+.rw-timeline{position:relative;height:34px;margin:8px 2px 0;border-radius:var(--r-sm);background:var(--surface-2);}
+.rw-tl-bands{position:absolute;left:6px;right:6px;top:8px;height:6px;border-radius:3px;background:rgba(16,24,40,.06);overflow:hidden;}
+.rw-tl-band{position:absolute;top:0;bottom:0;min-width:1px;border-radius:2px;}
+.rw-tl-band.fine{background:#22c55e;}
+.rw-tl-band.index{background:#3b82f6;}
+.rw-tl-band.gap{background:#f59e0b;}
+.rw-tl-obs{position:absolute;left:6px;right:6px;top:19px;height:5px;border-radius:3px;background:rgba(16,24,40,.06);overflow:hidden;}
+.rw-tl-obsband{position:absolute;top:0;bottom:0;min-width:1px;border-radius:2px;background:#0A59F7;opacity:.85;}
+.rw-tl-obsband.on{background:#7DD3FC;opacity:1;}
+.rw-marker{position:absolute;top:2px;width:8px;height:12px;min-width:8px;padding:0;border:0;border-radius:4px;background:var(--warn);transform:translateX(-50%);cursor:pointer;}
+.rw-tl-head{position:absolute;top:2px;bottom:2px;width:2px;margin-left:-1px;background:var(--ink);border-radius:1px;pointer-events:none;}
+.rw-graph{display:flex;flex-direction:column;gap:6px;}
+.rw-node{display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:8px;width:100%;height:auto;min-height:44px;padding:7px 9px;text-align:left;background:var(--surface-3);}
+.rw-node.on{border-color:var(--brand);background:var(--info-bg);}
+.rw-node-index{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--surface-2);font:11px var(--mono);}
+.rw-node b{display:block;font-size:12px;text-transform:capitalize;}
+.rw-node small{display:block;max-width:230px;overflow:hidden;text-overflow:ellipsis;color:var(--faint);font:10px var(--mono);white-space:nowrap;}
+.rw-node-status{font-size:10px;color:var(--faint);}
+.rw-rule{margin-top:8px;padding:8px;border-radius:var(--r-sm);background:var(--warn-bg);font-size:11px;line-height:1.6;color:var(--warn-ink);}
+.rw-rule code{display:block;margin-top:4px;font:10px var(--mono);word-break:break-all;}
+.rw-table-wrap{overflow-x:auto;}
+.rw-table{width:100%;border-collapse:collapse;font-size:11px;}
+.rw-table th{text-align:left;padding:6px;color:var(--faint);font-weight:500;border-bottom:1px solid var(--line);}
+.rw-table td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle;}
+.rw-table td:nth-child(3){max-width:140px;overflow:hidden;text-overflow:ellipsis;}
+.rw-mode{display:inline-flex;padding:2px 6px;border-radius:var(--r-sm);font-size:10px;background:var(--surface-2);color:var(--ink-3);}
+.rw-mode.observed{background:var(--ok-bg);color:var(--ok-ink);}
+.rw-mode.inferred{background:var(--warn-bg);color:var(--warn-ink);}
+.rw-coverage-list{display:flex;flex-direction:column;gap:6px;}
+.rw-coverage-row{display:grid;grid-template-columns:8px 72px 70px 1fr;align-items:center;gap:7px;font-size:10.5px;}
+.rw-coverage-dot{width:7px;height:7px;border-radius:50%;background:var(--faint);}
+.rw-coverage-dot.fine{background:var(--ok);}
+.rw-coverage-dot.index_only{background:var(--brand);}
+.rw-coverage-dot.unscanned{background:var(--warn);}
+.rw-answer-text{font-size:13px;line-height:1.75;color:var(--ink);white-space:pre-wrap;}
+.rw-answer-text.ans-conclusion{white-space:normal;}
+.rw-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.rw-actions select{width:auto;height:30px;padding:0 8px;font-size:11.5px;}
+.rw-artifact-list{display:flex;flex-direction:column;gap:6px;}
+.rw-artifact-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-3);font-size:11.5px;}
+.rw-artifact-detail{margin-top:10px;padding:10px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--surface-2);}
+.rw-frame-stage{position:relative;width:100%;border-radius:var(--r-sm);overflow:hidden;background:var(--stage-1);}
+.rw-frame-img{display:block;width:100%;height:auto;}
+.rw-overlay-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.chat-reason-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 4px;}
+.rw-report{margin-top:12px;padding:12px;border:1px solid var(--line-2);border-radius:var(--r-md);background:var(--surface-3);}
+.rw-report-statement{display:flex;align-items:flex-start;gap:7px;margin-top:9px;font-size:11.5px;line-height:1.6;}
+.rw-events{display:flex;flex-direction:column;}
+.rw-event{display:grid;grid-template-columns:28px 1fr 24px;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:11px;color:var(--ink-2);}
+.rw-event>span:first-child,.rw-event small{color:var(--faint);}
+.rw-empty{padding:14px 0;color:var(--faint);font-size:12px;line-height:1.65;}
+.rw-human textarea{margin:8px 0;width:100%;font-size:12px;}
+.rw-human [hidden]{display:none;}
+.rw-foot{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);background:var(--surface);}
+.rw-foot .hint{flex:1;}
+.rw-error{display:block;padding:8px;color:var(--danger-ink);font-size:11px;}
+@media (min-width:1200px){
+  .chat-main.reason-open .chat-flow,.chat-main.reason-open .chat-foot,.chat-main.reason-open .chat-taskbar{padding-right:496px;}
+  .chat-main.reason-open .chat-flow-inner,.chat-main.reason-open .chat-foot-inner{width:auto;max-width:none;margin-left:0;margin-right:0;}
+}
+@media (max-width:1199px){.reason-workbench{width:min(480px,100%);box-shadow:-20px 0 50px var(--line-3);}}
+@media (max-width:640px){.reason-workbench{width:100%;}.rw-node small{max-width:180px;}}
+
+/* ===== 观察明细 / 轮次观察行（正文都在视频之外，页面上可展开阅读；不遮挡画面） ===== */
+.rw-obs-list{margin-top:8px;border:1px solid var(--line-2);border-radius:var(--r-sm);overflow:hidden;}
+.rw-obs-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;background:var(--bg-top);border-bottom:1px solid var(--line-2);font-size:12px;}
+.rw-obs-row{display:flex;align-items:flex-start;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12px;line-height:1.55;}
+.rw-obs-row:last-child{border-bottom:0;}
+.rw-obs-time{white-space:nowrap;color:var(--ink-3);}
+.rw-obs-text{flex:1;min-width:0;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.rw-round-obs{display:flex;align-items:flex-start;gap:8px;margin-top:6px;padding:6px 8px;border-left:2px solid var(--brand);
+  background:var(--bg-top);border-radius:0 6px 6px 0;font-size:12px;line-height:1.55;}
+.rw-round-obs-text{flex:1;min-width:0;word-break:break-word;color:var(--ink-2);}

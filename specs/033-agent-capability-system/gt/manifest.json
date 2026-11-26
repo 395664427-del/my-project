@@ -1,0 +1,24 @@
+{
+  "schema_version": "gt-033/1",
+  "created_at": "2026-11-15",
+  "note_zh": "最小 GT 清单（T128）：只登记已知素材与待标注槽位；unannotated 的用例不得用于评分。",
+  "note_en": "Minimal GT manifest (T128): known assets and annotation slots; unannotated cases MUST NOT be scored.",
+  "cases": [
+    {"id": "handover-01", "kind": "handover", "video": "var/demo_corpus/bulk/demo_kitchen_8a508fd2.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注：物体是否被拿走/交接", "en": "pending annotation: object removed or handed over"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "handover-02", "kind": "handover", "video": "var/demo_corpus/bulk/demo_3d-printer_54906ca8.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "handover-03", "kind": "handover", "video": "var/demo_corpus/classroom.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "handover-04", "kind": "handover", "video": "var/demo_corpus/computer_lab.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "repeat-01", "kind": "repeat", "video": "var/demo_corpus/factory_assembly.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注：重复动作次数", "en": "pending annotation: repeated action count"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "repeat-02", "kind": "repeat", "video": "var/demo_corpus/bulk/demo_kitchen_8a508fd2.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "repeat-03", "kind": "repeat", "video": "var/demo_corpus/fashion_runway.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "repeat-04", "kind": "repeat", "video": "var/demo_corpus/cinema_screening.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "duration-01", "kind": "duration", "video": "var/demo_corpus/bulk/demo_movie-theater_f8087b2e.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注：停留时长", "en": "pending annotation: dwell duration"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "duration-02", "kind": "duration", "video": "var/demo_corpus/bulk/demo_hospital-room_f0f37bd5.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "duration-03", "kind": "duration", "video": "var/demo_corpus/bulk/demo_waterfall_95a5c79a.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "duration-04", "kind": "duration", "video": "var/demo_corpus/factory_assembly.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "待人工标注", "en": "pending annotation"}, "source": "T128 draft", "status": "unannotated"},
+    {"id": "film-01", "kind": "film", "video": "film_lsj:小城之春", "interval": {"start_s": 0, "end_s": 60}, "expectation": {"zh": "已知：229 镜头/177 场景（40 实测）", "en": "known: 229 shots / 177 scenes (040)"}, "source": "specs/040-film-narrative-index/validation.md", "status": "annotated"},
+    {"id": "film-02", "kind": "film", "video": "film_qczg:青春之歌", "interval": {"start_s": 0, "end_s": 60}, "expectation": {"zh": "已知：648 镜头/483 场景（40 实测）", "en": "known: 648 shots / 483 scenes (040)"}, "source": "specs/040-film-narrative-index/validation.md", "status": "annotated"},
+    {"id": "audio-01", "kind": "audio", "video": "var/demo_corpus/classroom.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "无音轨：应声明 no_speech_source，不得写成 0 条对白", "en": "no audio track: must declare no_speech_source, not zero dialogue"}, "source": "T128 draft", "status": "annotated"},
+    {"id": "audio-02", "kind": "audio", "video": "var/demo_corpus/cinema_screening.mp4", "interval": {"start_s": 0, "end_s": 10}, "expectation": {"zh": "无音轨：同上", "en": "no audio track: same as above"}, "source": "T128 draft", "status": "annotated"}
+  ]
+}

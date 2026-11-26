@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panoptes 九问百目 · 核心技术架构（2026-11-02）</title>
+<style>
+  :root{
+    --bg:#0e0f13; --panel:#15171d; --line:#2a2e38; --text:#e8e6e1; --muted:#9aa0ab;
+    --pink:#f7a8c4; --mint:#8fd9c0; --lav:#c4b5f0; --sky:#a8d8f0; --sand:#f5e6a8;
+    --green:#8fd9c0; --amber:#f5e6a8; --gray:#6b7280;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;}
+  .wrap{max-width:1660px;margin:0 auto;padding:28px 30px 36px;}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:10px;}
+  h1{font-size:26px;line-height:1.3;margin:0 0 6px;font-weight:650;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:13.5px;line-height:1.6;max-width:980px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .chip{border:1px solid var(--line);background:#12141a;border-radius:999px;
+    padding:6px 11px;font-size:12px;color:var(--muted);white-space:nowrap}
+  .chip b{color:var(--text);font-weight:600}
+  .toolbar{display:flex;gap:8px;align-items:center;margin:16px 0 10px;flex-wrap:wrap}
+  .btn{border:1px solid var(--line);background:#12141a;color:var(--text);border-radius:8px;
+    padding:6px 10px;font-size:12px;cursor:pointer}
+  .btn:hover{border-color:#4a5060}
+  .legend{display:flex;gap:14px;margin-left:auto;color:var(--muted);font-size:12px}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+  .canvas{position:relative;width:1600px;height:970px;transform-origin:top left;
+    background:radial-gradient(1200px 600px at 20% -10%, #1a1d25 0%, #0e0f13 62%);
+    border:1px solid #1d2028;border-radius:16px;overflow:hidden}
+  .lane{position:absolute;border:1px dashed #2a2e38;border-radius:14px;background:rgba(21,23,29,.38)}
+  .lane-title{position:absolute;left:14px;top:10px;font-size:12px;color:var(--muted);letter-spacing:.6px}
+  svg.edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .node{position:absolute;border:1px solid var(--line);border-radius:12px;background:#171a21;
+    padding:10px 12px;cursor:pointer;transition:.16s ease;
+    box-shadow:0 10px 24px rgba(0,0,0,.22)}
+  .node:hover{transform:translateY(-1px);border-color:#4a5060}
+  .node .name{font-size:13px;font-weight:600;line-height:1.35}
+  .node .desc{font-size:11px;color:var(--muted);line-height:1.45;margin-top:3px}
+  .node .tag{position:absolute;right:8px;top:8px;width:7px;height:7px;border-radius:50%}
+  .node[data-status="built"]{border-color:rgba(143,217,192,.45)}
+  .node[data-status="built"] .tag{background:var(--green)}
+  .node[data-status="partial"]{border-color:rgba(245,230,168,.42)}
+  .node[data-status="partial"] .tag{background:var(--amber)}
+  .node[data-status="design"]{border-color:rgba(107,114,128,.42);opacity:.78}
+  .node[data-status="design"] .tag{background:var(--gray)}
+  .node.focus{outline:2px solid var(--pink);outline-offset:2px;background:#1d2029}
+  .node.dim{opacity:.18}
+  .node.reach{border-color:rgba(247,168,196,.6)}
+  .badge{position:absolute;left:12px;top:-9px;font-size:10px;color:#0e0f13;background:var(--pink);
+    border-radius:999px;padding:2px 7px;font-weight:700}
+  .note{color:var(--muted);font-size:12px;line-height:1.7;margin-top:12px}
+  .hint{position:absolute;right:14px;bottom:12px;color:#6b7280;font-size:11px}
+  .routebar{position:absolute;left:14px;bottom:12px;color:var(--muted);font-size:11px}
+  .repair{position:absolute;left:16px;top:16px;right:16px;background:#2a1418;border:1px solid #7a3340;
+    color:#ffd7de;border-radius:10px;padding:10px 12px;font-size:12px;display:none;z-index:9}
+  @media (max-width:1200px){.canvas{transform:scale(.72)} .wrap{height:760px;overflow:hidden}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Panoptes 九问百目 · 核心技术架构</h1>
+      <div class="sub">从“报告生成器”到“仿生监控值班员”：场景包 × 技能包 × 确定性原语；<br>
+      快系统粗看、慢系统精看；有界 Agent 取证与证据契约。状态按 <b>已落地 / 部分 / 设计</b> 如实标注（2026-11-02）。</div>
+    </div>
+    <div class="chips">
+      <div class="chip"><b>42.58s</b> 路口全流程 8m27s</div>
+      <div class="chip"><b>23</b> 例窗口 GT</div>
+      <div class="chip"><b>openjiuwen</b> 0.1.11</div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <button class="btn" onclick="clearFocus()">重置</button>
+    <button class="btn" onclick="focusHash('plan')">聚焦计划</button>
+    <button class="btn" onclick="reachHash('tools','downstream')">看数据流下游</button>
+    <span class="hint" style="position:static">点击节点；URL 支持 #focus=&lt;id&gt;&amp;reach=upstream|downstream 与 #route=a~b</span>
+    <div class="legend">
+      <span><i class="dot" style="background:#8fd9c0"></i>已落地</span>
+      <span><i class="dot" style="background:#f5e6a8"></i>部分</span>
+      <span><i class="dot" style="background:#6b7280"></i>设计/未实现</span>
+    </div>
+  </div>
+
+  <div class="canvas" id="canvas">
+    <div class="lane" style="left:24px;top:64px;width:250px;height:760px"><div class="lane-title">① 现场与边缘</div></div>
+    <div class="lane" style="left:292px;top:64px;width:268px;height:760px"><div class="lane-title">② 感知与测量原语</div></div>
+    <div class="lane" style="left:578px;top:64px;width:338px;height:760px"><div class="lane-title">③ Agent 认知循环</div></div>
+    <div class="lane" style="left:934px;top:64px;width:300px;height:760px"><div class="lane-title">④ 技能与知识</div></div>
+    <div class="lane" style="left:1252px;top:64px;width:322px;height:760px"><div class="lane-title">⑤ 平台与人机闭环</div></div>
+    <div class="lane" style="left:24px;top:848px;width:1550px;height:96px;background:rgba(21,23,29,.55)"><div class="lane-title">横切契约</div></div>
+    <svg class="edges" id="edges"></svg>
+    <div class="repair" id="repair"></div>
+    <div class="routebar" id="routebar"></div>
+    <div class="hint">Archify IR · 单文件 · 无外部依赖</div>
+  </div>
+
+  <div class="note">
+    说明：本图是“架构与证据链”图，不是运行时拓扑。绿色节点有真实代码/实测；黄色是部分实现或仅单测；
+    灰色是设计稿（尤其 RTSP 在线、跨机位、边缘 NPU）。未画的不要当成已有能力。
+  </div>
+</div>
+
+<script>
+const IR = {
+  type: "architecture",
+  locale: "zh-CN",
+  nodes: [
+    // 0 现场
+    {id:"cam", layer:"现场", label:"摄像头 / 视频源", desc:"离线文件已落地；RTSP/GB28181 在线为设计", status:"design", x:40,y:100,w:218,h:64},
+    {id:"ring", layer:"现场", label:"60s 环形缓冲", desc:"前因回捞；017 设计，代码未动", status:"design", x:40,y:190,w:218,h:64},
+    {id:"free", layer:"现场", label:"免费信号 L0", desc:"帧差 / 光流 / 背景建模；零 token", status:"built", x:40,y:280,w:218,h:64},
+    {id:"edge", layer:"现场", label:"边缘 NPU", desc:"小模型检测/跟踪；设计，未部署", status:"design", x:40,y:370,w:218,h:64},
+    {id:"file", layer:"现场", label:"离线视频 / 证据帧", desc:"已落地：上传、抽帧、Range 播放", status:"built", x:40,y:460,w:218,h:64},
+    {id:"live", layer:"现场", label:"在线值守", desc:"首警 p95/带宽/4 路资源未验证", status:"design", x:40,y:550,w:218,h:64},
+
+    // 1 感知
+    {id:"det", layer:"感知", label:"检测 + 跟踪", desc:"YOLOX / D-FINE 适配 + ByteTrack 风格", status:"partial", x:308,y:100,w:236,h:64},
+    {id:"scene", layer:"感知", label:"场景探测", desc:"道路/铁路/室内/其他；每视频只探一次", status:"built", x:308,y:190,w:236,h:64},
+    {id:"geo", layer:"感知", label:"几何 / 接触 / 测量", desc:"bbox gap、掩码接触、L4 台账；像素→米未标定", status:"partial", x:308,y:280,w:236,h:64},
+    {id:"stats", layer:"感知", label:"统计 / 区域 / 铁路", desc:"flow_stats、zone_intrusion、rail_intrusion", status:"built", x:308,y:370,w:236,h:64},
+    {id:"ocr", layer:"感知", label:"OCR / 姿态启发式", desc:"单帧 OCR 可用；关键点 pose 仍空壳", status:"partial", x:308,y:460,w:236,h:64},
+    {id:"cov", layer:"感知", label:"覆盖 / 观测", desc:"细看、仅索引、未查看；不把“没看”说成“没有”", status:"built", x:308,y:550,w:236,h:64},
+
+    // 2 Agent
+    {id:"intent", layer:"Agent", label:"意图 / 档位 A0–A4", desc:"auto / 显式；宪法 IX 不用档位拒绝用户", status:"built", x:594,y:100,w:304,h:64},
+    {id:"plan", layer:"Agent", label:"TAO 计划", desc:"工具 + 窗口 + 场景策略；≤3 步、可重算", status:"partial", x:594,y:190,w:304,h:64},
+    {id:"loop", layer:"Agent", label:"有界 ReAct 循环", desc:"openjiuwen ReActAgent；deep 控制器两套并存", status:"partial", x:594,y:280,w:304,h:64},
+    {id:"tools", layer:"Agent", label:"取证工具环", desc:"scan / zoom / dense / motion / detect / measure / OCR", status:"built", x:594,y:370,w:304,h:80},
+    {id:"evid", layer:"Agent", label:"证据契约", desc:"Observation / Claim / Citation / 覆盖 / 原话", status:"built", x:594,y:472,w:304,h:64},
+    {id:"budget", layer:"Agent", label:"预算 / 降级", desc:"轮次、帧数、调用、墙钟；失败如实说", status:"built", x:594,y:562,w:304,h:64},
+
+    // 3 技能
+    {id:"packs", layer:"技能", label:"场景包（6）", desc:"traffic / debris / wrong_way / flow / zone / rail", status:"built", x:950,y:100,w:268,h:64},
+    {id:"recipes", layer:"技能", label:"技能包 Recipe DAG", desc:"recipe_id@version；可看、可改、可回滚覆盖", status:"partial", x:950,y:190,w:268,h:64},
+    {id:"memory", layer:"技能", label:"证据记忆", desc:"摘要/负记忆；写有、真实读取少", status:"partial", x:950,y:280,w:268,h:64},
+    {id:"eval", layer:"技能", label:"GT / 离线评测", desc:"23 例窗口 GT；无独立人工事件标注", status:"partial", x:950,y:370,w:268,h:64},
+    {id:"prompt", layer:"技能", label:"提示词 / 词表", desc:"规则 13：开放问题先 scan 再精看", status:"built", x:950,y:460,w:268,h:64},
+    {id:"reg", layer:"技能", label:"能力注册表", desc:"ToolSpec / RoleTools / 只读策略", status:"built", x:950,y:550,w:268,h:64},
+
+    // 4 平台
+    {id:"api", layer:"平台", label:"平台入口 API / Web / CLI", desc:"/api/agent/chat、任务、报告、工作台", status:"built", x:1268,y:100,w:288,h:64},
+    {id:"trace", layer:"平台", label:"运行记录 / 轨迹", desc:"agent_runs/steps/events；可回放", status:"built", x:1268,y:190,w:288,h:64},
+    {id:"report", layer:"平台", label:"AR / 报告 / 证据包", desc:"事件 v4、关键帧、HUD、双语报告", status:"built", x:1268,y:280,w:288,h:64},
+    {id:"human", layer:"平台", label:"人工复核 / 处置", desc:"确认/驳回/误报沉淀；不做身份与责任", status:"built", x:1268,y:370,w:288,h:64},
+    {id:"deploy", layer:"平台", label:"部署", desc:"中心已跑；边缘/多机/在线未验证", status:"partial", x:1268,y:460,w:288,h:64},
+    {id:"tenant", layer:"平台", label:"多租户 / 安全", desc:"tenant+user 收窄；SSRF/限流/审计", status:"built", x:1268,y:550,w:288,h:64},
+
+    // 横切
+    {id:"c1", layer:"横切", label:"证据链优先", desc:"没有证据的句子不进结论", status:"built", x:44,y:872,w:240,h:52},
+    {id:"c2", layer:"横切", label:"诚实降级", desc:"失败/未看/不可用必须可见", status:"built", x:300,y:872,w:240,h:52},
+    {id:"c3", layer:"横切", label:"判别式测量 + 语义模型", desc:"测量不被单帧观察否定", status:"built", x:556,y:872,w:260,h:52},
+    {id:"c4", layer:"横切", label:"预算 / 成本", desc:"轮次、帧、调用、token 硬上限", status:"built", x:832,y:872,w:240,h:52},
+    {id:"c5", layer:"横切", label:"租户 / 隐私", desc:"不用人脸；外观线索需人工确认", status:"built", x:1088,y:872,w:240,h:52},
+    {id:"c6", layer:"横切", label:"双语完备", desc:"新增用户可见字符串同批 zh/en", status:"built", x:1344,y:872,w:220,h:52}
+  ],
+  edges: [
+    {from:"cam", to:"ring", label:"视频流", kind:"data"},
+    {from:"ring", to:"free", label:"前因回捞", kind:"data"},
+    {from:"free", to:"det", label:"候选窗口", kind:"data"},
+    {from:"file", to:"det", label:"离线帧", kind:"data"},
+    {from:"det", to:"geo", label:"轨迹/框", kind:"data"},
+    {from:"scene", to:"plan", label:"domain", kind:"control"},
+    {from:"det", to:"scene", label:"2–3 帧", kind:"data"},
+    {from:"geo", to:"tools", label:"测量结果", kind:"data"},
+    {from:"ocr", to:"tools", label:"文字/姿态", kind:"data"},
+    {from:"cov", to:"evid", label:"覆盖声明", kind:"control"},
+    {from:"api", to:"intent", label:"请求", kind:"control"},
+    {from:"intent", to:"plan", label:"档位/槽位", kind:"control"},
+    {from:"plan", to:"loop", label:"执行", kind:"control"},
+    {from:"loop", to:"tools", label:"调用", kind:"control"},
+    {from:"tools", to:"loop", label:"证据", kind:"data", dashed:true},
+    {from:"loop", to:"plan", label:"按证据重算", kind:"control", dashed:true},
+    {from:"tools", to:"evid", label:"观察/测量", kind:"data"},
+    {from:"evid", to:"report", label:"回答/报告", kind:"data"},
+    {from:"budget", to:"loop", label:"硬上限", kind:"control"},
+    {from:"packs", to:"plan", label:"ROI/词表/阈值", kind:"control"},
+    {from:"recipes", to:"loop", label:"执行流", kind:"control"},
+    {from:"memory", to:"plan", label:"已看/负记忆", kind:"data", dashed:true},
+    {from:"evid", to:"memory", label:"写摘要", kind:"data", dashed:true},
+    {from:"human", to:"eval", label:"复核/误报", kind:"data", dashed:true},
+    {from:"eval", to:"packs", label:"工作点", kind:"control", dashed:true},
+    {from:"loop", to:"trace", label:"run/step", kind:"data"},
+    {from:"report", to:"human", label:"证据卡", kind:"data"},
+    {from:"human", to:"report", label:"处置", kind:"control"},
+    {from:"api", to:"tenant", label:"鉴权", kind:"control"}
+  ],
+  boundaries: ["中心平台", "边缘（设计）", "人机闭环"]
+};
+
+const byId = new Map(IR.nodes.map(n=>[n.id,n]));
+function validate(){
+  const problems=[];
+  const ids=new Set();
+  for(const n of IR.nodes){
+    if(!n.id||!n.label) problems.push({rule:"REQUIRED",subject:n.id||"?",fix:"补 id/label"});
+    if(ids.has(n.id)) problems.push({rule:"DUP_ID",subject:n.id,fix:"改唯一 id"});
+    ids.add(n.id);
+    if(!n.label || !/[\u4e00-\u9fa5]/.test(n.label)) problems.push({rule:"LABEL_ZH",subject:n.id,fix:"中文标签"});
+  }
+  for(const e of IR.edges){
+    if(!byId.has(e.from)||!byId.has(e.to)) problems.push({rule:"EDGE_ENDPOINT",subject:`${e.from}->${e.to}`,fix:"补节点或删边"});
+  }
+  return problems;
+}
+const problems=validate();
+if(problems.length){
+  const box=document.getElementById("repair");
+  box.style.display="block";
+  box.innerHTML="<b>IR 校验未通过（维修单）</b><br>"+problems.map(p=>`${p.rule} · ${p.subject} · ${p.fix}`).join("<br>");
+}
+
+const canvas=document.getElementById("canvas");
+const svg=document.getElementById("edges");
+const NS="http://www.w3.org/2000/svg";
+const edgeEls=[];
+function center(n, side){
+  if(side==="right") return [n.x+n.w, n.y+n.h/2];
+  if(side==="left") return [n.x, n.y+n.h/2];
+  return [n.x+n.w/2, n.y+n.h/2];
+}
+function drawEdges(){
+  svg.innerHTML="";
+  const defs=document.createElementNS(NS,"defs");
+  defs.innerHTML=`<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4f5565"/></marker>`;
+  svg.appendChild(defs);
+  for(const e of IR.edges){
+    const a=byId.get(e.from), b=byId.get(e.to);
+    if(!a||!b) continue;
+    const [ax,ay]=center(a);
+    const [bx,by]=center(b);
+    const horizontal=Math.abs(bx-ax)>Math.abs(by-ay);
+    const [sx,sy]=center(a,horizontal?"right":"right");
+    const [tx,ty]=center(b,horizontal?"left":"left");
+    let d;
+    if(horizontal){
+      const mx=(sx+tx)/2;
+      d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`;
+    }else{
+      d=`M ${ax} ${ay+a.h/2} C ${ax} ${ay+a.h/2+20}, ${bx} ${by-b.h/2-20}, ${bx} ${by-b.h/2}`;
+    }
+    const p=document.createElementNS(NS,"path");
+    p.setAttribute("d",d);
+    p.setAttribute("fill","none");
+    p.setAttribute("stroke", e.dashed?"#3f4553":"#4f5565");
+    p.setAttribute("stroke-width","1.4");
+    if(e.dashed) p.setAttribute("stroke-dasharray","5 5");
+    p.setAttribute("marker-end","url(#arrow)");
+    p.dataset.from=e.from; p.dataset.to=e.to;
+    svg.appendChild(p);
+    edgeEls.push(p);
+  }
+}
+function renderNodes(){
+  for(const n of IR.nodes){
+    const d=document.createElement("div");
+    d.className="node"; d.id="node-"+n.id; d.dataset.status=n.status; d.dataset.id=n.id;
+    d.style.left=n.x+"px"; d.style.top=n.y+"px"; d.style.width=n.w+"px"; d.style.height=n.h+"px";
+    d.innerHTML=`<span class="tag"></span><div class="name">${n.label}</div><div class="desc">${n.desc||""}</div>`;
+    d.addEventListener("click",()=>setFocus(n.id,false));
+    canvas.appendChild(d);
+  }
+}
+function clearFocus(){
+  document.querySelectorAll(".node").forEach(n=>n.classList.remove("focus","dim","reach"));
+  document.getElementById("routebar").textContent="";
+  history.replaceState(null,"","#");
+}
+function setFocus(id,reach){
+  const node=document.getElementById("node-"+id);
+  if(!node) return;
+  const upstream=!!(reach==="upstream");
+  const set=new Set([id]);
+  const adj=new Map();
+  for(const e of IR.edges){
+    if(!adj.has(e.from)) adj.set(e.from,[]);
+    adj.get(e.from).push(e.to);
+    if(upstream){ if(!adj.has(e.to)) adj.set(e.to,[]); adj.get(e.to).push(e.from); }
+  }
+  const q=[id];
+  while(q.length){const cur=q.shift(); for(const nxt of (adj.get(cur)||[])){if(!set.has(nxt)){set.add(nxt);q.push(nxt);}}}
+  document.querySelectorAll(".node").forEach(n=>{
+    n.classList.toggle("focus",n.id==="node-"+id);
+    n.classList.toggle("reach",set.has(n.dataset.id)&&n.dataset.id!==id);
+    n.classList.toggle("dim",!set.has(n.dataset.id));
+  });
+  edgeEls.forEach(p=>{
+    const on=set.has(p.dataset.from)&&set.has(p.dataset.to);
+    p.setAttribute("stroke",on?"#f7a8c4":"#2a2e38");
+    p.setAttribute("stroke-width",on?"2":"1.2");
+    p.setAttribute("stroke-dasharray",on?"none":"4 6");
+  });
+  document.getElementById("routebar").textContent=`focus=${id}${reach?" reach="+reach:""}`;
+  history.replaceState(null,"",`#focus=${id}${reach?"&reach="+reach:""}`);
+}
+function focusHash(id){ setFocus(id,false); }
+function reachHash(id,dir){ setFocus(id,dir); }
+function route(a,b){
+  const prev=new Map(); const q=[a]; const seen=new Set([a]);
+  while(q.length){const cur=q.shift(); if(cur===b) break;
+    for(const e of IR.edges){ if(e.from===cur && !seen.has(e.to)){seen.add(e.to);prev.set(e.to,cur);q.push(e.to);} }
+  }
+  if(!seen.has(b)){document.getElementById("routebar").textContent=`no route ${a}~${b}`;return;}
+  const path=[b]; let cur=b; while(cur!==a){cur=prev.get(cur); if(!cur) break; path.push(cur);}
+  path.reverse();
+  document.querySelectorAll(".node").forEach(n=>n.classList.toggle("focus",path.includes(n.dataset.id)));
+  edgeEls.forEach(p=>{
+    const on=path.includes(p.dataset.from)&&path.includes(p.dataset.to);
+    p.setAttribute("stroke",on?"#8fd9c0":"#2a2e38"); p.setAttribute("stroke-width",on?"2":"1.2");
+  });
+  document.getElementById("routebar").textContent=`route ${path.join(" → ")}`;
+}
+renderNodes(); drawEdges();
+(function initHash(){
+  const h=location.hash.slice(1);
+  if(!h) return;
+  const params=new URLSearchParams(h);
+  const f=params.get("focus"); if(f) setFocus(f,params.get("reach"));
+  const r=params.get("route"); if(r&&r.includes("~")){const [a,b]=r.split("~");route(a,b);}
+})();
+</script>
+</body>
+</html>

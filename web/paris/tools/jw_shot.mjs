@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error'))errs.push(m.text().slice(0,120));});
+await page.goto('http://127.0.0.1:18898/web/index.html',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(4000);
+console.log(JSON.stringify(await page.evaluate(()=>({url:location.href,title:document.title,body:document.body.className,logo:document.querySelector('img[src*=logo]')?.src||document.querySelector('.brand img')?.src,logoDims:document.querySelector('.brand img')?[document.querySelector('.brand img').naturalWidth,document.querySelector('.brand img').naturalHeight]:null,text:(document.querySelector('.brand')?.innerText||'').slice(0,80),nav:(document.querySelector('.side-nav,.nav')?.innerText||'').slice(0,300),css:[...document.styleSheets].map(s=>s.href).filter(Boolean),vars:{brand:getComputedStyle(document.documentElement).getPropertyValue('--brand').trim(),bg:getComputedStyle(document.body).backgroundColor,font:getComputedStyle(document.body).fontFamily}})),null,1).slice(0,1800));
+console.log('ERR',errs.slice(0,3));
+await page.screenshot({path:'/tmp/jw_18898.png',timeout:10000}).catch(e=>console.log('SHOT',String(e).slice(0,60)));
+await browser.close();

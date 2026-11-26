@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1200,height:800}});
+const reqs=[];page.on('response',r=>{if(r.url().includes('/sfx/'))reqs.push([r.status(),r.url().split('/').pop()]);});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(5000);
+await page.mouse.click(600,500);
+const r=await page.evaluate(()=>{const a=window.__PARIS__.runtime.audio;return {ret:a.alarm('L4'),state:a.state()};});
+await page.waitForTimeout(1200);
+console.log('ALARM',JSON.stringify(r));
+console.log('REQS',reqs.slice(-5));
+console.log('AFTER',JSON.stringify(await page.evaluate(()=>window.__PARIS__.runtime.audio.state())));
+await browser.close();

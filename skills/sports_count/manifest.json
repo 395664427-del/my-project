@@ -1,0 +1,84 @@
+{
+  "name": "sports_count",
+  "version": "1.0.0",
+  "title": {
+    "zh": "球类运动计数",
+    "en": "Ball-sport counting"
+  },
+  "when_to_use": {
+    "zh": [
+      "球类",
+      "网球",
+      "羽毛球",
+      "乒乓球",
+      "击打",
+      "回合",
+      "几次",
+      "对拉"
+    ],
+    "en": [
+      "tennis",
+      "badminton",
+      "table tennis",
+      "ball sport",
+      "hits",
+      "rally",
+      "how many times"
+    ]
+  },
+  "tools": [
+    "scan",
+    "inspect_video_window",
+    "detect_window",
+    "count_instances",
+    "crop_window"
+  ],
+  "steps": [
+    {
+      "id": "scan",
+      "zh": "先扫全片或用户给的区间，确认球/人出现在哪些时段（只作定位，不下结论）。",
+      "en": "Scan the full video or the given window to locate where the ball/players appear (locate only).",
+      "tool": "scan",
+      "acceptance_zh": "回答里能说出看过的区间",
+      "acceptance_en": "The answer states which spans were watched"
+    },
+    {
+      "id": "confirm_ball",
+      "zh": "用 detect_window 确认 sports ball / person 在窗口内可见；检测不到就说“没检测到”，不说“没有”。",
+      "en": "Use detect_window to confirm sports ball/person visibility in the window; say 'not detected', never 'absent'.",
+      "tool": "detect_window",
+      "acceptance_zh": "有每帧标签与置信度",
+      "acceptance_en": "Per-frame labels and confidences are reported"
+    },
+    {
+      "id": "count_reversals",
+      "zh": "用 count_instances(label=\"sports ball\", criterion=\"direction_reversal\") 数轨迹反向；每次反向算一次击打，必须给实例清单（时间、方向、证据帧）。",
+      "en": "Call count_instances(label=\"sports ball\", criterion=\"direction_reversal\") to count reversals; each reversal is one hit and the instance list (time, direction, evidence frames) must be returned.",
+      "tool": "count_instances",
+      "acceptance_zh": "回答有实例清单，不是只给数字",
+      "acceptance_en": "The answer contains an instance list, not just a number"
+    },
+    {
+      "id": "evidence",
+      "zh": "需要截图/片段时用 crop_window 截出击打时刻；不要用别的片段冒充。",
+      "en": "If screenshots/clips are requested, crop_window around the hit times; never substitute another clip.",
+      "tool": "crop_window",
+      "acceptance_zh": "产物路径与时间窗对得上",
+      "acceptance_en": "Artifact path matches the quoted window"
+    },
+    {
+      "id": "answer",
+      "zh": "按报告骨架回答：运动类型 → 观察到 N 次（不是“共 N 次”）→ 实例清单 → 方法/判据 → 未看区间 → 不能说明什么（不归因到具体球员，检测器会漏球）。",
+      "en": "Answer with the report template: sport type → observed N times (never a total) → instance list → method/criteria → unseen spans → what it cannot say (no player attribution; the detector misses balls).",
+      "tool": "",
+      "acceptance_zh": "含未看声明与局限",
+      "acceptance_en": "Includes unseen spans and limitations"
+    }
+  ],
+  "deliverables": [
+    "answer",
+    "screenshots"
+  ],
+  "report_template": "report_template.md",
+  "eval_ref": "specs/025-unified-entry-eval/gt_20.json"
+}

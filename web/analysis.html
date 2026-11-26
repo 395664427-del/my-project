@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Video Arts · AR 证据工作台</title>
+<link rel="stylesheet" href="app/tokens.css?v=20261119c">
+<link rel="stylesheet" href="app/app.css?v=20261119c">
+<link rel="stylesheet" href="app/proto.css?v=20261124h">
+<link rel="stylesheet" href="app/harmony.css?v=20261124f">
+<link rel="stylesheet" href="app/translate.css?v=20261120b">
+</head>
+<body class="keep-title">
+<div id="app"></div>
+<script type="module">
+  /* 原型 S4：AR 证据工作台。?id= 任务；?event= 指定事件。 */
+  import { mount } from "./app/shell.js?v=20261124h";
+  import { view } from "./app/views/analysis.js?v=20261028a";
+  mount({ view, active: "analysis.html", navActive: "history.html", layout: "bare" });
+</script>
+</body>
+</html>

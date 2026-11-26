@@ -1,0 +1,129 @@
+{
+  "schema": "probe-suite/1",
+  "name": "hard-6x2",
+  "requirements": "六个离散/偏心取证探针 × 中英双语，对同一批素材、同一组问题做可比回归：\n1) 交付形态必须可用（有核心结论、正文不是「我将去复核」的过程话）；\n2) 稳定性必须可复现（同素材同问题多次运行，关键秒数与状态不应大幅漂移）；\n3) 速度与成本跟 2026-11-22 基线比较，不把单次快慢当准确率。\n禁止把本批次结果表述为准确率：素材没有人工 GT。",
+  "platform": {
+    "base_url": "http://127.0.0.1:18898"
+  },
+  "protocol": {
+    "effort": "high",
+    "mode": "auto",
+    "langs": [
+      "zh",
+      "en"
+    ],
+    "respond_async": true,
+    "timeout_s": 2400,
+    "poll_s": 5
+  },
+  "dataset": {
+    "dir": "../../../var/hard/clips",
+    "ingest": false
+  },
+  "prompts_dir": "prompts",
+  "out_dir": "var/probe/hard-6x2",
+  "cases": [
+    {
+      "id": "01_basketball",
+      "scenario": "basketball",
+      "video": "basketball_82s.mp4",
+      "video_ids": {
+        "zh": "v_cb69d0425c9d8827",
+        "en": "v_1590ee415c21c2ca"
+      },
+      "prompts": {
+        "zh": "zh_basketball.txt",
+        "en": "en_basketball.txt"
+      },
+      "expect": {
+        "lead_conclusion": true,
+        "min_chars": 400
+      }
+    },
+    {
+      "id": "02_traffic",
+      "scenario": "traffic",
+      "video": "traffic_crosswalk_120s.mp4",
+      "video_ids": {
+        "zh": "v_ce3d44095f547b32",
+        "en": "v_87ff3b0849f1a55b"
+      },
+      "prompts": {
+        "zh": "zh_traffic.txt",
+        "en": "en_traffic.txt"
+      },
+      "expect": {
+        "lead_conclusion": true,
+        "min_chars": 400
+      }
+    },
+    {
+      "id": "03_station",
+      "scenario": "station",
+      "video": "station_platform_120s.mp4",
+      "video_ids": {
+        "zh": "v_1a0369c6994f4ad0",
+        "en": "v_b0676ba034da353f"
+      },
+      "prompts": {
+        "zh": "zh_station.txt",
+        "en": "en_station.txt"
+      },
+      "expect": {
+        "lead_conclusion": true,
+        "min_chars": 400
+      }
+    },
+    {
+      "id": "04_dashcam",
+      "scenario": "dashcam",
+      "video": "dashcam_31s.mp4",
+      "video_ids": {
+        "zh": "v_bf40dd2364a90089",
+        "en": "v_6767a04208ba40c5"
+      },
+      "prompts": {
+        "zh": "zh_dashcam31.txt",
+        "en": "en_dashcam31.txt"
+      },
+      "expect": {
+        "lead_conclusion": true,
+        "min_chars": 400
+      }
+    },
+    {
+      "id": "05_esd",
+      "scenario": "esd",
+      "video": "esd_15s.mp4",
+      "video_ids": {
+        "zh": "v_ff32c84a3689462c",
+        "en": "v_bf01c69b5bb722aa"
+      },
+      "prompts": {
+        "zh": "zh_esd.txt",
+        "en": "en_esd.txt"
+      },
+      "expect": {
+        "lead_conclusion": true,
+        "min_chars": 400
+      }
+    },
+    {
+      "id": "06_violence",
+      "scenario": "violence",
+      "video": "violence_55s.mp4",
+      "video_ids": {
+        "zh": "v_a70099464e00525a",
+        "en": "v_2350ebbc3d679240"
+      },
+      "prompts": {
+        "zh": "zh_violence.txt",
+        "en": "en_violence.txt"
+      },
+      "expect": {
+        "lead_conclusion": true,
+        "min_chars": 400
+      }
+    }
+  ]
+}

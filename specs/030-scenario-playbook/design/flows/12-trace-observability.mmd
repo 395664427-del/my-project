@@ -1,0 +1,42 @@
+---
+title: "12 · trace 与观测：事件流 → 存储 → 作者/值班/审计三视图 + Claim 证据 + 未看区间/降级"
+---
+flowchart TB
+  EV["<span style='color:#8B7BD8 !important'>●</span> <b>运行事件流</b><br/><span class='nl-meta'>plan_recorded / node.started / node.finished / node.degraded / plan_executed / flow.finished</span>"]
+  API["<span style='color:#5B9BD5 !important'>●</span> <b>GET /api/agent/runs/{id}/events</b><br/><span class='nl-meta'>显式 Accept: text/event-stream → SSE；否则 JSON 快照</span>"]
+  STORE["<span style='color:#4FAE96 !important'>●</span> <b>trace 存储</b><br/><span class='nl-meta'>agent_run_events / agent_runs / agent_steps · recipe_runs / recipe_steps</span>"]
+
+  AUTHOR["<span style='color:#E892B0 !important'>●</span> <b>作者视图</b><br/><span class='nl-meta'>流程图 + 讲解 + 语义 diff + 该节点输入输出</span>"]
+  DUTY["<span style='color:#E892B0 !important'>●</span> <b>值班视图</b><br/><span class='nl-meta'>逐节点状态 / 窗口 / 调用次数 / 成本 / 覆盖 / 降级</span>"]
+  AUDIT["<span style='color:#E892B0 !important'>●</span> <b>审计视图</b><br/><span class='nl-meta'>plan vs actual / 偏离 / 版本 pin / 确认记录</span>"]
+
+  CLAIM["<span style='color:#4FAE96 !important'>●</span> <b>Claim → 证据跳转</b><br/><span class='nl-meta'>帧区间 + 测量值 + 模型原话（FR-028）</span>"]
+  UNSEEN["<span style='color:#C9A23A !important'>●</span> <b>未看区间 / 降级声明</b><br/><span class='nl-meta'>看了哪些、没看哪些、哪些不可用；不得写成“未检出”</span>"]
+  REPORT["<span style='color:#E892B0 !important'>●</span> <b>报告</b><br/><span class='nl-meta'>每条 Claim 可点回 trace；冲突双方并列保留</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>视图/报告　<span style='color:#4FAE96 !important'>●</span>存储/证据　<span style='color:#8B7BD8 !important'>●</span>事件<br/><span style='color:#5B9BD5 !important'>●</span>接口/异步　<span style='color:#C9A23A !important'>●</span>诚实地界　实线 数据流　虚线 只读查询"]
+
+  EV -->|"逐节点写入"| STORE
+  STORE -->|"只读查询"| API
+  API -->|"同一份 trace"| AUTHOR
+  API -->|"同一份 trace"| DUTY
+  API -->|"同一份 trace"| AUDIT
+  AUTHOR -->|"点 Claim"| CLAIM
+  DUTY -->|"覆盖缺口"| UNSEEN
+  AUDIT -->|"结论落报告"| REPORT
+  CLAIM --> REPORT
+  UNSEEN --> REPORT
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef boundary fill:#FBF5E4,stroke:#C9A23A,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class AUTHOR,DUTY,AUDIT,REPORT entry
+  class STORE,CLAIM measure
+  class EV semantic
+  class API async
+  class UNSEEN boundary
+  class LEG neutral

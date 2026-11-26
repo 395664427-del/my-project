@@ -1,0 +1,132 @@
+# ---- OS / editor ----
+.DS_Store
+*.swp
+*~
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.venv-*/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# ---- Node ----
+node_modules/
+dist/
+build/
+
+# ---- secrets: never commit ----
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# ---- 第三方借鉴资料（本地只读，不随仓库分发；来源见 references/SOURCES.md）----
+references/*
+!references/SOURCES.md
+
+# ---- 运行产物 ----
+runs/
+outputs/
+.eval-cache/
+val_cache/
+logs/
+*.log
+
+# ---- 本地语料（不入库；正式评测集见 eval/ 与 git-lfs）----
+H3_corpus/
+
+# ---- 媒体：种子评测视频走 git-lfs（见 .gitattributes）----
+*.webm
+
+# ---- 平台数据目录（003）：SQLite、上传视频、任务产物 ----
+# `var/secret.key` 是用户/系统自配模型密钥的加密密钥：泄露它等于泄露全部已存密钥。
+var/*
+# 模型清单要进仓库（权重不进）；只放行清单本身，其余 var/ 仍整体忽略。
+!var/models/
+!var/models/manifest.yaml
+# 模型目录整体忽略：onnx / safetensors / tokenizer / 配置都可能上 GB，
+# 且权重可来自外置盘或 HF 缓存，不能靠 `git add -A` 带进来。
+var/models/*
+!var/models/manifest.yaml
+var/objects/
+var/backups/
+deploy/.env
+tests/.tmp/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# 前端联调用桩运行的缓存目录（可重建）
+.eval-cache-demo/
+
+# ---- 本地工作区（个人笔记/临时附件/收发文件，不入库）----
+working files/
+.kimi-work/
+video-deep-analysis-request.txt
+test_xiaoxiao.mp3
+test_xiaoxiao_sweet.mp3
+
+# ---- showcase 成片与制作工作区：源码入 Git，媒体只留本地 ----
+# web/showcase 只提交 HTML/CSS/JS 与截图；成片 mp4 体积大且可由
+# scripts/render_showcase_video.py 重新渲染，不入库。
+web/showcase/**/*.mp4
+web/showcase/assets/audio/*.mp3
+web/showcase/assets/audio_douyin/*.mp3
+remotion_showcase/
+# showcase 制作脚本的本地产物
+scripts/**/*.mp3
+scripts/**/*.wav
+
+# 016 并行分析 fixture：二进制不入库（用 scripts/make_superpod_fixtures.py 生成）
+tests/fixtures/superpod/*.mp4
+tests/fixtures/superpod/*.tif
+tests/fixtures/superpod/*.tiff
+tests/fixtures/superpod/*.png
+
+# 值班台演示视频（本地演示用，不入仓）
+web/assets/duty-demo/
+
+# 本地实验产物 / 工具缓存（不入库）
+agent-3d-film/
+.workbuddy/
+.specify/integrations/.cache/
+
+# 独立 3D 城市演示：代码入库，资产/工具产物不入库
+web/paris/assets/
+web/paris/video/
+web/paris/blender/
+web/paris/docs/
+web/paris/data/
+web/paris/vendor/
+web/paris/node_modules/
+web/paris/tools/tts/
+web/paris/tools/__pycache__/
+
+# ---- 外部锚点数据（MINERVA/Neptune/TempCompass：CC BY / CC BY-NC，仅学术研究，
+#      不重分发、不构成产品准确率声明）----
+var/anchors/
+
+# ---- 生成交付物 / 办公产物（本地生成，不入库；2026-11-10 基线整理）----
+deliverables/
+.~*
+
+# ---- 原型媒体（含影片截图，版权与体积原因不入库）----
+docs/upgrade-v2/prototypes/media/
+
+# ---- 电影叙事 v2 运行期派生产物（抽帧/关键帧缓存；只登记索引，媒体不入库）----
+var_v2/
+web/film-data/frames/
+
+# ---- PPT/路演素材工作区（2026-11-19）：第三方厂商视频与论文原文，不入库 ----
+# 与 deliverables/、references/ 同口径：这是路演稿的本地工作区（厂商视频、作者
+# 论文原文、整包 PPTX/PDF），版权不属本仓库，且单文件超 100MB 会被 GitHub 直接拒绝。
+# 只在 docs/ 与 specs/ 登记结论，不搬运素材本身。
+research/ppt-assets-*/

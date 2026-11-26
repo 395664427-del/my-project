@@ -1,0 +1,71 @@
+{
+  "started_at": "2026-11-10T22:36:45+0800",
+  "traces": [
+    {
+      "tag": "a0",
+      "question": "你好，你能做什么？",
+      "status_code": 201,
+      "elapsed_s": 0.0,
+      "routing_level": "A0",
+      "dispatch_shadow": {
+        "version": "dispatch.shadow@1",
+        "level": "A0",
+        "oracle_level": "A0",
+        "match": true,
+        "requires_confirmation": false,
+        "reasons": [
+          {
+            "reason_code": "general_question",
+            "zh": "未查看视频，基于平台能力/元数据回答",
+            "en": "answer from platform capability/metadata without viewing video"
+          }
+        ],
+        "applied": false
+      }
+    },
+    {
+      "tag": "rail",
+      "question": "有没有人进入轨道？请说明你看了哪些时间段。",
+      "status_code": 201,
+      "elapsed_s": 4.4,
+      "routing_level": "A2",
+      "dispatch_shadow": {
+        "version": "dispatch.shadow@1",
+        "level": "A2",
+        "oracle_level": "A2",
+        "match": true,
+        "requires_confirmation": false,
+        "reasons": [
+          {
+            "reason_code": "observe",
+            "zh": "只看指定帧/短片段，不做事件定性",
+            "en": "inspect specified frames/short clips only; no event determination"
+          }
+        ],
+        "applied": false
+      }
+    },
+    {
+      "tag": "a3-plan",
+      "question": "帮我生成完整分析报告",
+      "status_code": 201,
+      "elapsed_s": 1.1,
+      "routing_level": "A3",
+      "dispatch_shadow": {
+        "version": "dispatch.shadow@1",
+        "level": "A3",
+        "oracle_level": "A3",
+        "match": true,
+        "requires_confirmation": true,
+        "reasons": [
+          {
+            "reason_code": "analyze",
+            "zh": "事件级判断需要 L0 + 测量 + 证据链",
+            "en": "event-level determination requires L0 + measurement + evidence chain"
+          }
+        ],
+        "applied": false
+      }
+    }
+  ]
+}

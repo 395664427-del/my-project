@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/004/corpus-manifest.schema.json",
+  "title": "Panoptes Corpus Source Registry v1",
+  "description": "Validates specs/004-retrieval/corpus/sources.yaml. Contains metadata only; never media.",
+  "type": "object",
+  "required": ["schema_version", "updated", "policy", "storage", "domains", "sources", "local_sources", "quotas"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "updated": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "policy": {
+      "type": "object",
+      "required": ["media_in_git", "manifests_in_git", "unknown_license_scope", "face_or_plate_recognition"],
+      "additionalProperties": true,
+      "properties": {
+        "media_in_git": {"const": "forbidden"},
+        "media_in_lfs_for_new_corpus": {"const": "forbidden"},
+        "manifests_in_git": {"const": "allowed"},
+        "derived_artifacts_in_git": {"const": "forbidden"},
+        "require_sha256": {"const": true},
+        "require_license_metadata": {"const": true},
+        "unknown_license_scope": {"const": "internal_only"},
+        "face_or_plate_recognition": {"const": "forbidden"},
+        "external_demo_requires": {"type": "object"}
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": ["root_env", "default_root", "layout"],
+      "additionalProperties": true,
+      "properties": {
+        "root_env": {"const": "PANOPTES_CORPUS_ROOT"},
+        "default_root": {"const": "var/corpus"},
+        "layout": {"type": "array", "items": {"type": "string"}},
+        "local_overlay": {"type": "string"},
+        "manifest_schema": {"type": "string"}
+      }
+    },
+    "domains": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "events"],
+        "additionalProperties": false,
+        "properties": {
+          "label": {"$ref": "#/$defs/bilingual"},
+          "events": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/public_source"}
+    },
+    "local_sources": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/local_source"}
+    },
+    "quotas": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["clips", "min_duration_s", "sources"],
+        "additionalProperties": false,
+        "properties": {
+          "clips": {"type": "integer", "minimum": 1},
+          "min_duration_s": {"type": "integer", "minimum": 1},
+          "sources": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "bilingual": {
+      "type": "object",
+      "required": ["zh", "en"],
+      "additionalProperties": false,
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "domain": {
+      "type": "string",
+      "enum": ["metro", "road", "medical", "community", "construction", "retail", "retrieval_benchmark"]
+    },
+    "access": {
+      "type": "string",
+      "enum": ["open", "registration", "agreement", "request", "subscription", "internal"]
+    },
+    "license_status": {"type": "string", "enum": ["verified", "unclear", "prohibited"]},
+    "redistribution": {"type": "string", "enum": ["allowed", "prohibited", "unknown"]},
+    "commercial_use": {"type": "string", "enum": ["allowed", "prohibited", "unknown"]},
+    "source_status": {"type": "string", "enum": ["verified", "canonical", "unverified"]},
+    "public_source": {
+      "type": "object",
+      "required": [
+        "id", "name", "domains", "url", "access", "license", "license_status",
+        "redistribution", "commercial_use", "size", "annotations", "camera_modes",
+        "suitable_for", "caveats", "pii", "demo_allowed", "status", "verified_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+        "name": {"type": "string", "minLength": 1},
+        "domains": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/domain"}},
+        "url": {"type": "string", "format": "uri", "pattern": "^https?://"},
+        "access": {"$ref": "#/$defs/access"},
+        "license": {"type": "string", "minLength": 1},
+        "license_status": {"$ref": "#/$defs/license_status"},
+        "redistribution": {"$ref": "#/$defs/redistribution"},
+        "commercial_use": {"$ref": "#/$defs/commercial_use"},
+        "size": {"type": "string", "minLength": 1},
+        "annotations": {"type": "string", "minLength": 1},
+        "camera_modes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "suitable_for": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "caveats": {"type": "string", "minLength": 1},
+        "pii": {"type": "boolean"},
+        "demo_allowed": {"type": "boolean"},
+        "status": {"$ref": "#/$defs/source_status"},
+        "verified_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"demo_allowed": {"const": true}}},
+          "then": {
+            "properties": {
+              "license_status": {"const": "verified"},
+              "redistribution": {"const": "allowed"}
+            }
+          }
+        }
+      ]
+    },
+    "local_source": {
+      "type": "object",
+      "required": [
+        "id", "name", "domains", "access", "license", "license_status",
+        "redistribution", "commercial_use", "size", "annotations", "camera_modes",
+        "suitable_for", "caveats", "pii", "demo_allowed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^local_[a-z0-9_]+$"},
+        "name": {"type": "string", "minLength": 1},
+        "domains": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/domain"}},
+        "access": {"const": "internal"},
+        "license": {"type": "string", "minLength": 1},
+        "license_status": {"$ref": "#/$defs/license_status"},
+        "redistribution": {"$ref": "#/$defs/redistribution"},
+        "commercial_use": {"$ref": "#/$defs/commercial_use"},
+        "size": {"type": "string", "minLength": 1},
+        "annotations": {"type": "string", "minLength": 1},
+        "camera_modes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "suitable_for": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "caveats": {"type": "string", "minLength": 1},
+        "pii": {"type": "boolean"},
+        "demo_allowed": {"type": "boolean"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"demo_allowed": {"const": true}}},
+          "then": {
+            "properties": {
+              "license_status": {"const": "verified"},
+              "redistribution": {"const": "allowed"}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

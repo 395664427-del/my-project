@@ -1,0 +1,24 @@
+{
+  "gt_version": "gt_v2",
+  "pack": {
+    "old": "traffic@1.0",
+    "new": "traffic@1.0.0",
+    "old_event_types": 8,
+    "new_event_types": 8,
+    "missing_in_new": [],
+    "type_mismatch": [],
+    "ok": true
+  },
+  "artifacts": {
+    "packages": 8,
+    "events": 7,
+    "roundtrip_ok": 7,
+    "roundtrip_failed": 0,
+    "failures": []
+  },
+  "note": {
+    "zh": "只比较包覆盖与 Event v3→v4→v3 往返；不评价模型召回/误报。",
+    "en": "Compares pack coverage and Event v3→v4→v3 roundtrip only; not model recall/false positives."
+  },
+  "ok": true
+}

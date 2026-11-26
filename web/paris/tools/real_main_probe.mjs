@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{const t=m.text();if(t.includes('error')||t.includes('失败'))errs.push(t.slice(0,160));});page.on('pageerror',e=>errs.push('E '+e.message.slice(0,160)));
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(9000);
+console.log(JSON.stringify(await page.evaluate(()=>({state:window.__PARIS__.getState(),real:window.__PARIS__.runtime.realfeedsActive,feedsReal:window.__PARIS__.runtime.feedsReal,collab:!!document.getElementById('collabCard'),badge:document.getElementById('realBadge')?.hidden,feedCanvases:Array.from(document.querySelectorAll('#feedRow canvas')).map(c=>[c.id,c.width,c.height]),feedsSub:document.getElementById('fhSub')?.textContent,metrics:window.__PARIS__.runtime.realFeeds?.getMetrics?.()})),null,1).slice(0,1800));
+console.log('ERRS',errs.slice(0,6));
+await page.screenshot({path:'/tmp/real_main.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,60)));
+await browser.close();

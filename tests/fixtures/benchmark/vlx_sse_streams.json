@@ -1,0 +1,84 @@
+{
+  "schema_version": "044-vlx-sse-fixtures@1",
+  "description": "Synthetic offline streams only; no real credentials, media, reasoning, or answers.",
+  "cases": {
+    "normal": {
+      "expected_status": "completed",
+      "expected_answer": "A synthetic answer.",
+      "chunks": [
+        "data: {\"id\":\"req_normal\",\"choices\":[{\"delta\":{\"reasoning_content\":\"synthetic hidden scratch \",\"content\":\"A synthetic \"}}]}\r\n\r\n",
+        "data: {\"id\":\"req_normal\",\"choices\":[{\"delta\":{\"content\":\"answer.\"}}]}\n\n",
+        "data: {\"id\":\"req_normal\",\"choices\":[],\"usage\":{\"input_tokens\":11,\"output_tokens\":2}}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    },
+    "empty_choices_then_done": {
+      "expected_status": "completed",
+      "expected_answer": "done only after marker",
+      "chunks": [
+        "data: {\"id\":\"req_empty_choices\",\"choices\":[{\"delta\":{\"content\":\"done only after marker\"}}]}\n\n",
+        "data: {\"id\":\"req_empty_choices\",\"choices\":[]}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    },
+    "empty_choices_without_done": {
+      "expected_status": "invalid_output",
+      "expected_error": "stream_truncated",
+      "chunks": [
+        "data: {\"id\":\"req_truncated_empty\",\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+        "data: {\"id\":\"req_truncated_empty\",\"choices\":[]}\n\n"
+      ]
+    },
+    "reasoning_only": {
+      "expected_status": "invalid_output",
+      "expected_error": "empty_answer",
+      "chunks": [
+        "data: {\"id\":\"req_reasoning_only\",\"choices\":[{\"delta\":{\"reasoning_content\":\"synthetic scratch only\"}}]}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    },
+    "bad_json": {
+      "expected_status": "invalid_output",
+      "expected_error": "invalid_json",
+      "chunks": ["data: {not-json}\n\n"]
+    },
+    "request_id_mismatch": {
+      "expected_status": "invalid_output",
+      "expected_error": "request_id_mismatch",
+      "chunks": [
+        "data: {\"id\":\"req_first\",\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n",
+        "data: {\"id\":\"req_other\",\"choices\":[{\"delta\":{\"content\":\"other\"}}]}\n\n"
+      ]
+    },
+    "duplicate_done": {
+      "expected_status": "invalid_output",
+      "expected_error": "duplicate_done",
+      "chunks": [
+        "data: {\"id\":\"req_duplicate\",\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\ndata: [DONE]\n\n"
+      ]
+    },
+    "event_after_done": {
+      "expected_status": "invalid_output",
+      "expected_error": "event_after_done",
+      "chunks": [
+        "data: {\"id\":\"req_after_done\",\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\ndata: [DONE]\n\ndata: {\"id\":\"req_after_done\",\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n"
+      ]
+    },
+    "cancel_and_late": {
+      "expected_status": "cancelled",
+      "chunks": [
+        "data: {\"id\":\"req_cancel\",\"choices\":[{\"delta\":{\"reasoning_content\":\"synthetic discard\",\"content\":\"must not ship\"}}]}\n\n",
+        "data: {\"id\":\"req_cancel\",\"choices\":[{\"delta\":{\"content\":\" late\"}}]}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    },
+    "unknown_usage": {
+      "expected_status": "completed",
+      "expected_answer": "usage unknown",
+      "chunks": [
+        "data: {\"id\":\"req_unknown_usage\",\"choices\":[{\"delta\":{\"content\":\"usage unknown\"}}]}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    }
+  }
+}

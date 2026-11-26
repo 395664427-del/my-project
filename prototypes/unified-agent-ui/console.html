@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主控台 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="../../web/app/answer.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="home" data-shell="rail">
+<div class="wb-shell">
+  <aside class="wb-rail" id="rail"></aside>
+  <div class="wb-main">
+
+    <!-- ========== 首屏 ========== -->
+    <section id="state-welcome" style="display:flex;flex-direction:column;flex:1;">
+      <div class="wb-top">
+        <span class="spacer"></span>
+        <button class="icon-btn" title="搜索" style="width:34px;height:34px;border:0;background:transparent;color:var(--ink-3);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></button>
+        <button class="icon-btn" title="分享" style="width:34px;height:34px;border:0;background:transparent;color:var(--ink-3);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></svg></button>
+      </div>
+      <div class="wb-col">
+        <h1 class="home-hero">九问百目，帮你看视频</h1>
+        <div class="composer-xl" id="drop">
+          <div class="peek-mascot"><img src="../../web/assets/mascot.png" alt=""></div>
+          <textarea id="w-input" rows="3" placeholder="今天帮你看些什么？@ 添加视频，/ 调用技能与指令"></textarea>
+          <div class="c-row">
+            <button class="attach-btn"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>视频</button>
+            <span class="pack-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>jilin_tonghua_rear_end.mp4</span>
+            <span class="c-right"><div class="seg" id="effortSeg" data-effort-seg role="group" aria-label="勘查投入度">
+              <button data-effort="medium">Medium · 快速</button>
+              <button class="on" data-effort="high">High · 深度</button>
+              <button data-effort="max">Max · 极致</button>
+            </div>
+            <label class="pack-chip"><svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+              <select class="model-select" aria-label="模型档案"><option>deepseek-v4-flash</option><option>deepseek-v4-strong</option></select>
+            </label>
+            <button class="send-btn round" id="w-send" aria-label="发送"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button></span>
+          </div>
+        </div>
+        <div class="ctx-strip">
+          <span class="item"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>资料库 · 25 段视频</span>
+          <span class="item"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>索引 omni_v1</span>
+          <span class="item perm"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>只读直执 · 写操作需确认</span>
+        </div>
+        <div class="suggest-list">
+          <button class="suggest-row" data-target="single" data-q="路口到底有没有追尾事故？" data-q-en="Was there a rear-end collision at the intersection?">路口到底有没有追尾事故？<span class="arr"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></span></button>
+          <button class="suggest-row" data-target="single" data-q="站台拥挤吗？乘客上得了车吗？" data-q-en="Is the platform crowded? Can passengers board?">站台拥挤吗？乘客上得了车吗？<span class="arr"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></span></button>
+          <button class="suggest-row" data-target="multi" data-q="白色 MPV 去了哪？（3 路视频）" data-q-en="Where did the white MPV go? (3 videos)">白色 MPV 去了哪？（3 路视频）<span class="arr"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></span></button>
+          <button class="suggest-row" data-target="single" data-q="读一下第 21 秒的车牌和时间戳" data-q-en="Read the plate and timestamp at 21s">读一下第 21 秒的车牌和时间戳<span class="arr"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></span></button>
+        </div>
+        <div class="wb-foot">内容由 AI 生成，请核实重要信息 · 本页为示例数据</div>
+      </div>
+    </section>
+
+    <!-- ========== 对话态 · 单视频 ========== -->
+    <section id="state-chat-single" class="hidden" style="display:flex;flex-direction:column;flex:1;">
+      <div class="wb-top">
+        <span class="title">会话 · 路口追尾调查</span>
+        <span class="pill blue">High · 深度</span>
+        <span class="pill green">已完成</span>
+        <span class="spacer"></span>
+        <a class="btn ghost sm" href="workbench.html">打开工作台</a>
+        <button class="btn sm new-chat" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">新建对话</button>
+      </div>
+      <div class="wb-col">
+        <div class="user-msg"><div class="block" id="u-text-single">路口到底有没有追尾事故？</div></div>
+        <div class="doc-flow" style="margin-top:18px;">
+          <div class="ans-head" style="border-bottom:0;padding-bottom:0;margin-bottom:0;">
+            <span class="ans-badge ok">2/3 命题已验证</span>
+            <span class="ans-badge">effort=high</span>
+            <span class="ans-badge warn">示例回复</span>
+            <span class="spacer"></span>
+            <a class="seek" href="workbench.html">证据与轨迹 ↗</a>
+          </div>
+          <h3><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>关键结论</h3>
+          <div class="doc-highlight">确认 2 处追尾接触（4.33s / 17.5s）；第 3 处（21.4s）疑似，正在复核。</div>
+          <p style="margin:0;">灰色轿车从后方接近白色 MPV，接触后两车停止；接触时刻以 ROI 精看与像素间隙测量为准。 以下结论基于 46% 细看覆盖，未查看时段在下方如实列出。</p>
+          <div class="claim">
+            <span class="verdict confirmed">✓ 已验证</span>
+            <span>4.33s car#1 与 car#8 接触：gap 0.0px、持续 1.75s，两独立证据（精看 + 测量）一致。</span>
+            <span class="cites"><a class="cite" href="workbench.html">[1]</a><a class="cite" href="workbench.html">[2]</a></span>
+          </div>
+          <div class="claim">
+            <span class="verdict confirmed">✓ 已验证</span>
+            <span>17.5s 第二次接触，接触后两车停止；白色 MPV 出现偏航与减速。</span>
+            <span class="cites"><a class="cite" href="workbench.html">[3]</a></span>
+          </div>
+          <div class="claim">
+            <span class="verdict unreviewed">复核中</span>
+            <span>21.4s 疑似第三处接触：连续观察判「未见接触」，ROI 精看判接触 —— 口径冲突，以精看为准，待独立复核。</span>
+            <span class="cites"><a class="cite" href="workbench.html">[4]</a></span>
+          </div>
+          <div class="cov-timeline"><i class="fine" style="width:12%"></i><i class="idx" style="width:10%"></i><i class="fine" style="width:14%"></i><i class="idx" style="width:12%"></i><i class="fine" style="width:20%"></i><i class="idx" style="width:8%"></i><i class="gap" style="width:24%"></i></div>
+          <div class="hint">覆盖：细看 46% · 仅索引 30% · 未查看 24%</div>
+          <div class="limit-note">已知局限：粗看档在宽幅俯拍下分辨不出接触（物理上限）；未查看 24.0–42.6s（18.6s）， 该时段不能给出任何肯定或否定结论。追问将只补看未查看区间。</div>
+          <h3>证据帧</h3>
+          <div class="ev-matrix">
+            <div class="ev-thumb"><img src="assets/traffic-contact.jpg" alt="接触帧 4.33s"><div class="cap"><span>4.33s · zoom</span><span>观察</span></div></div>
+            <div class="ev-thumb"><img src="assets/traffic-21s.jpg" alt="21.4s 帧"><div class="cap"><span>21.4s · dense_frames</span><span>观察</span></div></div>
+            <div class="ev-thumb"><img src="assets/van.jpg" alt="19.0s 测量帧"><div class="cap"><span>19.0s · measure_gap</span><span>测量</span></div></div>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+            <div><div class="a-name">AR 标注视频</div><div class="a-meta">8.2s 渲染 · mp4</div></div>
+            <span class="a-actions"><button class="btn dark sm">分享</button></span>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>
+            <div><div class="a-name">证据包</div><div class="a-meta">14 帧 + 测量 JSON · zip</div></div>
+            <span class="a-actions"><button class="btn dark sm">分享</button></span>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+            <div><div class="a-name">路口追尾事故调查报告</div><div class="a-meta">zh + en · 固定回答 v2</div></div>
+            <span class="a-actions"><a class="btn ghost sm" href="report.html">阅读</a><button class="btn dark sm">分享</button></span>
+          </div>
+          <button class="link-more">查看所有产物（4）<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+          <div class="msg-actions">
+            <button class="icon-btn" title="复制"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="icon-btn" title="有用"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/></svg></button>
+            <button class="icon-btn" title="无用"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88z"/></svg></button>
+            <button class="icon-btn" title="朗读"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
+            <button class="icon-btn" title="重查"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
+            <span class="meta"><span>共消耗 18 调用 · 9,758 in / 1,246 out</span><span>deepseek-v4-flash</span><span>今天 11:50</span></span>
+          </div>
+        </div>
+        <div class="composer-xl" style="margin-top:22px;">
+          <div class="peek-mascot"><img src="../../web/assets/mascot.png" alt=""></div>
+          <textarea class="chat-input" rows="2" placeholder="追问：只补看未查看区间，例如「补看 24s 之后有没有第三次接触」"></textarea>
+          <div class="c-row">
+            <button class="attach-btn"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>视频</button>
+            <span class="c-right"><div class="seg" data-effort-seg role="group" aria-label="勘查投入度">
+              <button data-effort="medium">Medium · 快速</button>
+              <button class="on" data-effort="high">High · 深度</button>
+              <button data-effort="max">Max · 极致</button>
+            </div><span class="hint effort-hint">默认深度取证：全片雷达 + 高密细看 + 局部放大核实</span><button class="send-btn round" aria-label="发送"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button></span>
+          </div>
+        </div>
+        <div class="wb-foot">内容由 AI 生成，请核实重要信息 · 本页为示例数据</div>
+      </div>
+    </section>
+
+    <!-- ========== 对话态 · 多视频 ========== -->
+    <section id="state-chat-multi" class="hidden" style="display:flex;flex-direction:column;flex:1;">
+      <div class="wb-top">
+        <span class="title">会话 · 跨机位案卷（3 路视频）</span>
+        <span class="pill purple">单 agent · 多视频</span>
+        <span class="pill blue">High · 深度</span>
+        <span class="pill amber">部分验证</span>
+        <span class="spacer"></span>
+        <a class="btn ghost sm" href="multi.html">打开多视频工作台</a>
+        <button class="btn sm new-chat" style="background:rgba(0,0,0,.045);border:0;color:var(--ink-2);">新建对话</button>
+      </div>
+      <div class="wb-col">
+        <div class="user-msg"><div class="block">
+          <span id="u-text-multi">白色 MPV 去了哪？（3 路视频）</span>
+          <div class="row row-gap wrap" style="margin-top:8px;">
+            <span class="mono-chip">ws_A · 路口</span><span class="mono-chip">ws_B · 上游</span><span class="mono-chip">ws_C · 环路</span>
+          </div>
+        </div></div>
+        <div class="doc-flow" style="margin-top:18px;">
+          <div class="ans-head" style="border-bottom:0;padding-bottom:0;margin-bottom:0;">
+            <span class="ans-badge warn">部分验证</span>
+            <span class="ans-badge">effort=high</span>
+            <span class="ans-badge warn">示例回复</span>
+            <span class="spacer"></span>
+            <a class="seek" href="multi.html">统一时间线与台账 ↗</a>
+          </div>
+          <h3><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>关键结论</h3>
+          <div class="doc-highlight">机位 A 确认 1 处追尾接触；白色 MPV 先后出现在机位 A / 机位 B（外观候选，非身份）；机位 C 覆盖不足，否定命题保持开放。</div>
+          <div class="claim">
+            <span class="verdict confirmed">✓ 已验证</span>
+            <span>机位 A 4.33s 追尾接触确认：单视频内精看 + 测量双证据一致，不依赖跨视频关联。</span>
+            <span class="cites"><a class="cite" href="multi.html">[1]</a><a class="cite" href="multi.html">[2]</a></span>
+          </div>
+          <div class="claim">
+            <span class="verdict suspected">外观候选</span>
+            <span>白色 MPV 先后出现在机位 A 4.3s 与机位 B 5.2s（会话时间）：cos 0.87，轨迹句柄 trk_A_08 / trk_B_03。<strong>不是身份确认</strong>，不做责任认定。</span>
+            <span class="cites"><a class="cite" href="multi.html">[3]</a><a class="cite" href="multi.html">[4]</a></span>
+          </div>
+          <div class="claim">
+            <span class="verdict unreviewed">覆盖不足</span>
+            <span>机位 C 未查看 42%：不能否定「另有车辆参与」；该否定命题保持开放，追问可补看。</span>
+            <span class="cites"><a class="cite" href="multi.html">[5]</a></span>
+          </div>
+          <div class="limit-note">已知局限：跨源时钟偏移为估计值；外观相似 ≠ ReID 身份（omni_v1 不是 re-ID 空间）； 机位 C 的否定结论被覆盖门禁拦截，未写成「没有」。</div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16l3-3 3 2 4-5"/></svg></span>
+            <div><div class="a-name">统一时间线 SVG</div><div class="a-meta">会话时基 · 3 泳道</div></div>
+            <span class="a-actions"><a class="btn ghost sm" href="multi.html">查看</a><button class="btn dark sm">分享</button></span>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
+            <div><div class="a-name">案卷报告 zh + en</div><div class="a-meta">固定回答 v1</div></div>
+            <span class="a-actions"><button class="btn dark sm">分享</button></span>
+          </div>
+          <div class="artifact-row">
+            <span class="ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
+            <div><div class="a-name">实体台账 CSV</div><div class="a-meta">E1 / E2 · 轨迹句柄</div></div>
+            <span class="a-actions"><button class="btn dark sm">分享</button></span>
+          </div>
+          <button class="link-more">查看所有产物（6）<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+          <div class="msg-actions">
+            <button class="icon-btn" title="复制"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="icon-btn" title="有用"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/></svg></button>
+            <button class="icon-btn" title="无用"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88z"/></svg></button>
+            <button class="icon-btn" title="重查"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
+            <span class="meta"><span>共消耗 47 调用 · 38,204 in / 6,120 out</span><span>deepseek-v4-flash</span><span>今天 10:52</span></span>
+          </div>
+          <div class="row row-gap wrap">
+            <button class="btn ghost sm fu-chip" data-q="补看机位 C 110–120s" data-q-en="Review cam C 110–120s">补看机位 C 110–120s</button>
+            <a class="btn ghost sm" href="multi.html">打开多视频工作台</a>
+          </div>
+        </div>
+        <div class="composer-xl" style="margin-top:22px;">
+          <div class="peek-mascot"><img src="../../web/assets/mascot.png" alt=""></div>
+          <textarea class="chat-input" rows="2" placeholder="追问：继承三路覆盖账，只补看未查看区间"></textarea>
+          <div class="c-row">
+            <button class="attach-btn"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>视频</button>
+            <span class="c-right"><div class="seg" data-effort-seg role="group" aria-label="勘查投入度">
+              <button data-effort="medium">Medium · 快速</button>
+              <button class="on" data-effort="high">High · 深度</button>
+              <button data-effort="max">Max · 极致</button>
+            </div><span class="hint effort-hint">默认深度取证：全片雷达 + 高密细看 + 局部放大核实</span><button class="send-btn round" aria-label="发送"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button></span>
+          </div>
+        </div>
+        <div class="wb-foot">内容由 AI 生成，请核实重要信息 · 本页为示例数据</div>
+      </div>
+    </section>
+
+  </div>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

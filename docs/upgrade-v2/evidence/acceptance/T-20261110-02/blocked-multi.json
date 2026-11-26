@@ -1,0 +1,49 @@
+{
+  "task_id": "T-20261110-02",
+  "case": "T-multi",
+  "status": "blocked",
+  "verdict": "blocked（未通过，未勾成通过）",
+  "attempt": {
+    "ran": true,
+    "result": "A4 plan pending confirmation; no joint timeline executed"
+  },
+  "trace_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-multi.json",
+  "reason_zh": "多视频同一循环（A4 真实子执行器）本卡未合并：默认判定仍是 A4 计划待确认，确认后走 033 的 for-each 骨架。033 真实验收已记录 dossier 重复同一条铁路事件、无公路子事件（docs/upgrade-v2/evidence/acceptance/README.md）。本卡不把它说成通过。",
+  "reason_en": "The multi-video branch (A4 real child executor) was not merged by this card: the default decision is still an A4 plan awaiting confirmation, and confirmation uses the 033 for-each skeleton. The 033 real acceptance already recorded a dossier that duplicated the rail event and omitted the road child event. This card does not mark it as passed.",
+  "prior_evidence": [
+    "docs/upgrade-v2/evidence/acceptance/README.md",
+    "docs/upgrade-v2/evidence/acceptance/traces-exec-2026-11-10.json"
+  ],
+  "routing": {
+    "schema_version": "routing@1",
+    "requested": "auto",
+    "policy": "auto",
+    "level": "A4",
+    "executed": "plan_pending",
+    "reason_code": "multi_video",
+    "reason": {
+      "zh": "多视频/多摄像头调查需要统一时间线：走 A4。",
+      "en": "A multi-video/multi-camera investigation needs a unified timeline: running A4."
+    },
+    "signals": {
+      "intent": "compare",
+      "question_type": "T6",
+      "video_count": 2,
+      "has_index": null,
+      "prompt_requests_depth": false,
+      "vision_available": null
+    }
+  },
+  "ladder": {
+    "level": "A4",
+    "reason": {
+      "zh": "多视频/多摄像头调查需要统一时间线",
+      "en": "Multi-video/multi-camera investigation needs a unified timeline"
+    },
+    "estimated_calls": 80,
+    "estimated_cost_usd": 3.0,
+    "estimated_duration_s": 900.0,
+    "watched_frames": 0
+  },
+  "answer_head": "已生成 A4 分析计划，确认后才会执行。预计 80 次调用、约 900s。"
+}

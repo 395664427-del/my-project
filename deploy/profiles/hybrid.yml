@@ -1,0 +1,17 @@
+profile_id: hybrid
+kind: hybrid
+display_name:
+  zh: 混合中心 + 边缘
+  en: Hybrid central + edge
+data_residency: customer
+model_placement: central_and_edge
+offline: false
+sync_policy: edge_to_central
+capabilities:
+  allowed_kinds: [llm, vlm, embedding, detector, tracker, cv, retrieval, ocr, action]
+  central: [llm, vlm, embedding, detector, tracker, cv, retrieval, ocr, action]
+  edge: [detector, tracker, cv, retrieval, action]
+  requires_central_for: [llm, vlm, embedding]
+limits:
+  zh: 边缘做检测/跟踪/检索与证据缓存；大模型与跨视频关联在中心。
+  en: Edge runs detection/tracking/retrieval and buffers evidence; LLM/VLM and cross-video linking stay central.

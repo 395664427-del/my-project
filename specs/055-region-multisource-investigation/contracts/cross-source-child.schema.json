@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes:055:cross-source-child",
+  "title": "CrossSourceChildInvestigation",
+  "description": "055 真实跨源子勘查契约（去桩）。模型面保留扁平 investigate_source schema；入口适配为 NextSourceRequest 驱动 MultiSourceCoordinator；子执行复用同一 InvestigationSession 内核（禁 plain ReAct 绕过）；子结论出生 suspected/body_eligible=False，经四层复核晋升。租约 budget_fraction=0.5，token 上限按比缩放（FR-007）。",
+  "type": "object",
+  "required": ["tool_arguments", "lease", "child_result", "merge_summary"],
+  "additionalProperties": false,
+  "properties": {
+    "tool_arguments": {
+      "type": "object",
+      "description": "生产扁平工具签名（agent_runtime.py:5012-5022），模型面不变",
+      "required": ["source_id"],
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {"type": "string"},
+        "question_zh": {"type": "string"},
+        "question_en": {"type": "string"},
+        "start_s": {"type": "number", "minimum": 0},
+        "end_s": {"type": "number", "minimum": 0},
+        "depends_on_evidence_ids": {"type": ["array", "null"], "items": {"type": "string"}},
+        "modality": {"type": "string", "enum": ["visual", "audio", "ocr", "asr", "metadata"], "default": "visual"}
+      }
+    },
+    "next_source_request": {
+      "type": "object",
+      "description": "入口适配产物（multisource.py:222-267）；arguments() 是子调用唯一合法参数形",
+      "required": ["source_id", "question_id", "window", "why", "idempotency_key"],
+      "properties": {
+        "source_id": {"type": "string"},
+        "question_id": {"type": "string"},
+        "hypothesis_id": {"type": ["string", "null"]},
+        "window": {"type": "object"},
+        "modality": {"type": "string"},
+        "target_entity_ids": {"type": "array", "items": {"type": "string"}},
+        "target_tracklet_ids": {"type": "array", "items": {"type": "string"}},
+        "depends_on_evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "why": {"type": "string"},
+        "expected_evidence_gain": {"type": ["string", "null"]},
+        "gap_kind": {"type": "string", "description": "8 种之一（multisource.py:52-55）"},
+        "estimated_usage": {"type": "object"},
+        "idempotency_key": {"type": "string", "minLength": 8}
+      }
+    },
+    "lease": {
+      "type": "object",
+      "description": "SubagentRail 租约（subagent_rail.py:94-105），落 041 trace payload，不建表",
+      "required": ["subagent_invocation_id", "parent_investigation_id", "tenant_id", "user_id", "authorized_source_ids", "allocated_budget"],
+      "properties": {
+        "subagent_invocation_id": {"type": "string", "pattern": "^subinv_"},
+        "parent_investigation_id": {"type": "string"},
+        "parent_run_id": {"type": ["string", "null"]},
+        "tenant_id": {"type": "string"},
+        "user_id": {"type": "string"},
+        "authorized_source_ids": {"type": "array", "items": {"type": "string"}},
+        "budget_fraction": {"type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.5},
+        "allocated_budget": {
+          "type": "object",
+          "properties": {
+            "max_model_calls": {"type": "integer", "minimum": 1},
+            "max_wall_s": {"type": "number", "minimum": 1},
+            "max_input_tokens": {"type": ["integer", "null"], "description": "055 按 budget_fraction 缩放（今天透传不缩放）"},
+            "max_output_tokens": {"type": ["integer", "null"]}
+          }
+        },
+        "objective_zh": {"type": "string"},
+        "objective_en": {"type": "string"},
+        "merge_result": {"type": ["object", "null"]}
+      }
+    },
+    "child_result": {
+      "type": "object",
+      "description": "真实子执行器返回（替换 agent_runtime.py:5115-5120 空图桩）；子会话独立 investigation_id/ledger",
+      "required": ["evidence_graph", "failed_ranges", "cost_entries"],
+      "properties": {
+        "evidence_graph": {"type": ["object", "null"], "description": "真实子证据图（非 None）；经 merge_source_graph 合入父图"},
+        "child_investigation_id": {"type": "string", "pattern": "^inv_"},
+        "failed_ranges": {"type": "array", "items": {"type": "object", "required": ["source_id", "reason"], "properties": {"source_id": {"type": "string"}, "reason": {"type": "string"}}}},
+        "cost_entries": {"type": "array", "items": {"type": "object"}, "description": "经 ExecutionOutcome.cost_entries 上报，父账本 041 一次性消费；禁共享 scope.cost_entries"}
+      }
+    },
+    "merge_summary": {
+      "type": "object",
+      "description": "execute_and_merge 产物（subagent_rail.py:154-161）；强制 confirmed→suspected/body_eligible=False",
+      "required": ["claims_status", "body_eligible"],
+      "properties": {
+        "child_investigation_id": {"type": "string"},
+        "merged_observation_ids": {"type": "array", "items": {"type": "string"}},
+        "merged_claim_ids": {"type": "array", "items": {"type": "string"}},
+        "conflict_ids": {"type": "array", "items": {"type": "string"}, "description": "冲突双方保留不投票"},
+        "failed_ranges": {"type": "array", "items": {"type": "object"}},
+        "cost_entries": {"type": "array", "items": {"type": "object"}},
+        "claims_status": {"type": "string", "enum": ["suspected"], "description": "出生恒 suspected"},
+        "body_eligible": {"type": "boolean", "const": false},
+        "merge_state": {"type": "string", "enum": ["agree", "conflict", "insufficient_evidence"], "description": "复核晋升后三态合并（loop/multisource.py:40）"}
+      }
+    },
+    "error": {
+      "type": "object",
+      "description": "诚实拦截（不执行不泄露）",
+      "properties": {
+        "code": {"type": "string", "enum": ["scope_denied", "subagent_budget_exhausted", "child_context_required", "child_outcome_required", "child_react_failed", "handle_source_mismatch", "source_timebase_mismatch", "evidence_graph_required"]},
+        "status": {"type": "integer", "enum": [404, 429, 422]},
+        "detail_zh": {"type": "string"},
+        "detail_en": {"type": "string"}
+      }
+    }
+  }
+}

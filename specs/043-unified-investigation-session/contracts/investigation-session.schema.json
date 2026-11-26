@@ -1,0 +1,5399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/investigation-session.schema.json",
+  "title": "InvestigationSession",
+  "description": "043 Phase 1 logical session and WorkingSet contract. TraceRef points to the upstream 041 trace; this schema does not define trace events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "investigation_id",
+    "tenant_id",
+    "user_id",
+    "conversation_id",
+    "parent_investigation_id",
+    "root_investigation_id",
+    "source_refs",
+    "task_contract",
+    "working_set",
+    "trace_ref",
+    "status",
+    "run_id",
+    "turn_id",
+    "revision",
+    "terminal_reason",
+    "created_at",
+    "updated_at",
+    "as_of"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.1.0"
+    },
+    "investigation_id": {
+      "$ref": "#/$defs/InvestigationId"
+    },
+    "tenant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "conversation_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent_investigation_id": {
+      "$ref": "#/$defs/NullableInvestigationId"
+    },
+    "root_investigation_id": {
+      "$ref": "#/$defs/InvestigationId"
+    },
+    "source_refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      }
+    },
+    "task_contract": {
+      "$ref": "#/$defs/TaskContract"
+    },
+    "working_set": {
+      "$ref": "#/$defs/WorkingSet"
+    },
+    "trace_ref": {
+      "$ref": "#/$defs/TraceRef"
+    },
+    "status": {
+      "enum": [
+        "created",
+        "queued",
+        "running",
+        "preprocessing",
+        "awaiting_confirmation",
+        "verifying",
+        "answered",
+        "partial",
+        "failed",
+        "cancelling",
+        "cancelled",
+        "archived"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "turn_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "terminal_reason": {
+      "$ref": "#/$defs/NullableReason"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "as_of": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "InvestigationId": {
+      "type": "string",
+      "pattern": "^inv_[A-Za-z0-9_-]+$"
+    },
+    "NullableInvestigationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^inv_[A-Za-z0-9_-]+$"
+    },
+    "NullableNumber": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "NullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zh",
+        "en"
+      ],
+      "properties": {
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text",
+        "evidence_ids"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "NullableReason": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Reason"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "TraceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trace_id",
+        "run_id",
+        "contract_version",
+        "last_event_id",
+        "last_seq"
+      ],
+      "properties": {
+        "trace_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contract_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "last_event_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seq": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "Window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "t_start",
+        "t_end",
+        "timebase_id",
+        "timebase_version"
+      ],
+      "properties": {
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ROI": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "coordinate_space",
+        "bbox",
+        "polygon",
+        "frame_width",
+        "frame_height",
+        "srid",
+        "target_entity_ids",
+        "target_tracklet_ids"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "full_frame",
+            "bounding_box",
+            "polygon",
+            "not_applicable"
+          ]
+        },
+        "coordinate_space": {
+          "enum": [
+            "normalized_xyxy",
+            "pixel_xyxy",
+            "normalized_polygon",
+            "pixel_polygon",
+            "srid",
+            "not_applicable"
+          ]
+        },
+        "bbox": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
+        },
+        "polygon": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 3,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "frame_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "frame_height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "srid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "target_entity_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "target_tracklet_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "bounding_box"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "bbox": {
+                "type": "array"
+              },
+              "coordinate_space": {
+                "enum": [
+                  "normalized_xyxy",
+                  "pixel_xyxy"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "polygon"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "polygon": {
+                "type": "array"
+              },
+              "coordinate_space": {
+                "enum": [
+                  "normalized_polygon",
+                  "pixel_polygon",
+                  "srid"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "full_frame",
+                  "not_applicable"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "bbox": {
+                "type": "null"
+              },
+              "polygon": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SourceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "content_hash",
+        "timebase_id",
+        "timebase_version",
+        "media_kind",
+        "duplicate_of",
+        "independence_group_id"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_hash": {
+          "type": "string",
+          "minLength": 8
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "media_kind": {
+          "enum": [
+            "video",
+            "image",
+            "audio"
+          ]
+        },
+        "duplicate_of": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "independence_group_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "content_hash",
+        "timebase_version",
+        "index_version",
+        "criteria_version",
+        "model_profile_id",
+        "tool_versions",
+        "prompt_version"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_hash": {
+          "type": "string",
+          "minLength": 8
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "index_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "criteria_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_profile_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool_versions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "prompt_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "MethodRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability_id",
+        "capability_version",
+        "provider_id",
+        "provider_version",
+        "parameters_hash"
+      ],
+      "properties": {
+        "capability_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]{1,127}$"
+        },
+        "capability_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters_hash": {
+          "type": "string",
+          "minLength": 8
+        }
+      }
+    },
+    "BudgetUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_calls",
+        "input_tokens",
+        "output_tokens",
+        "cpu_s",
+        "wall_s",
+        "decoded_frames",
+        "storage_bytes"
+      ],
+      "properties": {
+        "model_calls": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "input_tokens": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "output_tokens": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "cpu_s": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "wall_s": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "decoded_frames": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "storage_bytes": {
+          "$ref": "#/$defs/NullableNumber"
+        }
+      }
+    },
+    "DeliveryRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delivery_id",
+        "kind",
+        "requirement",
+        "title",
+        "validation_policy_ref"
+      ],
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^del_[A-Za-z0-9_-]+$"
+        },
+        "kind": {
+          "enum": [
+            "screenshot",
+            "clip",
+            "list",
+            "report",
+            "annotation",
+            "dossier"
+          ]
+        },
+        "requirement": {
+          "enum": [
+            "required",
+            "optional"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "validation_policy_ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ClaimPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_type",
+        "policy_ref",
+        "measurement_requirement",
+        "measurement_not_applicable_reason",
+        "content_verification_required",
+        "independent_verification_required"
+      ],
+      "properties": {
+        "claim_type": {
+          "enum": [
+            "scene_attribute",
+            "temporal_localization",
+            "unique_entity_count",
+            "action_count_attribution",
+            "holding_handover",
+            "mechanism",
+            "cross_source_association",
+            "negative",
+            "high_risk_event",
+            "other"
+          ]
+        },
+        "policy_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "measurement_requirement": {
+          "enum": [
+            "required",
+            "optional",
+            "not_applicable"
+          ]
+        },
+        "measurement_not_applicable_reason": {
+          "$ref": "#/$defs/NullableReason"
+        },
+        "content_verification_required": {
+          "type": "boolean"
+        },
+        "independent_verification_required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "TaskContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_contract_id",
+        "investigation_id",
+        "tenant_id",
+        "user_id",
+        "revision",
+        "supersedes",
+        "as_of",
+        "goal",
+        "scope",
+        "hard_constraints",
+        "preferences",
+        "evidence_policy",
+        "delivery_requirements",
+        "budget_limits",
+        "status",
+        "created_by",
+        "created_at"
+      ],
+      "properties": {
+        "task_contract_id": {
+          "type": "string",
+          "pattern": "^tsc_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "tenant_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "supersedes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^tsc_[A-Za-z0-9_-]+$"
+          }
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "goal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "original_text",
+            "lang",
+            "zh",
+            "en"
+          ],
+          "properties": {
+            "original_text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lang": {
+              "enum": [
+                "zh",
+                "en"
+              ]
+            },
+            "zh": {
+              "type": "string",
+              "minLength": 1
+            },
+            "en": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_ids",
+            "windows",
+            "rois",
+            "included_modalities",
+            "excluded_modalities",
+            "target_entity_ids",
+            "target_tracklet_ids"
+          ],
+          "properties": {
+            "source_ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "windows": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/Window"
+              }
+            },
+            "rois": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/ROI"
+              }
+            },
+            "included_modalities": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "visual",
+                  "audio",
+                  "ocr",
+                  "asr",
+                  "metadata"
+                ]
+              }
+            },
+            "excluded_modalities": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "visual",
+                  "audio",
+                  "ocr",
+                  "asr",
+                  "metadata"
+                ]
+              }
+            },
+            "target_entity_ids": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "target_tracklet_ids": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "hard_constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "constraint_id",
+              "kind",
+              "value",
+              "text"
+            ],
+            "properties": {
+              "constraint_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "observation_only",
+                  "no_external_side_effect",
+                  "time_scope",
+                  "spatial_scope",
+                  "target_scope",
+                  "delivery_required",
+                  "evidence_strictness",
+                  "other"
+                ]
+              },
+              "value": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "text": {
+                "$ref": "#/$defs/LocalizedText"
+              }
+            }
+          }
+        },
+        "preferences": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "language",
+            "model_profile_id",
+            "budget_preset"
+          ],
+          "properties": {
+            "language": {
+              "enum": [
+                "zh",
+                "en"
+              ]
+            },
+            "model_profile_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "budget_preset": {
+              "enum": [
+                "fast",
+                "standard",
+                "thorough"
+              ]
+            }
+          }
+        },
+        "evidence_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "policy_id",
+            "version",
+            "strictness",
+            "negative_policy_ref",
+            "claim_policies"
+          ],
+          "properties": {
+            "policy_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "strictness": {
+              "enum": [
+                "observation",
+                "standard",
+                "strict"
+              ]
+            },
+            "negative_policy_ref": {
+              "type": "string",
+              "minLength": 1
+            },
+            "claim_policies": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/ClaimPolicy"
+              }
+            }
+          }
+        },
+        "delivery_requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeliveryRequirement"
+          }
+        },
+        "budget_limits": {
+          "$ref": "#/$defs/BudgetUsage"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "active",
+            "superseded",
+            "fulfilled",
+            "blocked",
+            "cancelled"
+          ]
+        },
+        "created_by": {
+          "enum": [
+            "user",
+            "system",
+            "reviewer"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "QuestionNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question_id",
+        "parent_id",
+        "text",
+        "requirement",
+        "dependencies",
+        "acceptance_criteria",
+        "required_evidence",
+        "delivery_ids",
+        "allowed_terminal_states",
+        "status",
+        "status_reason",
+        "reopened_from_question_id",
+        "evidence_ids"
+      ],
+      "properties": {
+        "question_id": {
+          "type": "string",
+          "pattern": "^q_[A-Za-z0-9_-]+$"
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^q_[A-Za-z0-9_-]+$"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "requirement": {
+          "enum": [
+            "required",
+            "optional"
+          ]
+        },
+        "dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^q_[A-Za-z0-9_-]+$"
+          }
+        },
+        "acceptance_criteria": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "criterion_id",
+              "kind",
+              "description",
+              "evidence_policy_ref",
+              "expression_ref"
+            ],
+            "properties": {
+              "criterion_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "answer",
+                  "evidence",
+                  "coverage",
+                  "measurement",
+                  "delivery",
+                  "refutation"
+                ]
+              },
+              "description": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "evidence_policy_ref": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expression_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "required_evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claim_types",
+            "observation_kinds",
+            "measurement_requirement",
+            "measurement_not_applicable_reason",
+            "control_policy_ref",
+            "min_independent_sources"
+          ],
+          "properties": {
+            "claim_types": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "observation_kinds": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "visual",
+                  "detection",
+                  "tracking",
+                  "ocr",
+                  "asr",
+                  "retrieval",
+                  "human",
+                  "tool_output"
+                ]
+              }
+            },
+            "measurement_requirement": {
+              "enum": [
+                "required",
+                "optional",
+                "not_applicable"
+              ]
+            },
+            "measurement_not_applicable_reason": {
+              "$ref": "#/$defs/NullableReason"
+            },
+            "control_policy_ref": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "min_independent_sources": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "delivery_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^del_[A-Za-z0-9_-]+$"
+          }
+        },
+        "allowed_terminal_states": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "satisfied",
+              "falsified",
+              "undeterminable"
+            ]
+          }
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "investigating",
+            "satisfied",
+            "falsified",
+            "undeterminable",
+            "capability_blocked",
+            "cancelled"
+          ]
+        },
+        "status_reason": {
+          "$ref": "#/$defs/NullableReason"
+        },
+        "reopened_from_question_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^q_[A-Za-z0-9_-]+$"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "QuestionGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question_graph_id",
+        "investigation_id",
+        "revision",
+        "as_of",
+        "supersedes_graph_id",
+        "root_question_ids",
+        "questions",
+        "status"
+      ],
+      "properties": {
+        "question_graph_id": {
+          "type": "string",
+          "pattern": "^qg_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "supersedes_graph_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^qg_[A-Za-z0-9_-]+$"
+        },
+        "root_question_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^q_[A-Za-z0-9_-]+$"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/QuestionNode"
+          }
+        },
+        "status": {
+          "enum": [
+            "open",
+            "closed",
+            "blocked",
+            "cancelled"
+          ]
+        }
+      }
+    },
+    "CountSemantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "detection_count",
+        "unique_tracklet_count",
+        "candidate_entity_count",
+        "dedupe_policy",
+        "fragmentation_policy"
+      ],
+      "properties": {
+        "detection_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "unique_tracklet_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "candidate_entity_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "dedupe_policy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fragmentation_policy": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "BoundaryInterval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lower_s",
+        "upper_s",
+        "review_id",
+        "unknown_reason"
+      ],
+      "properties": {
+        "lower_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "upper_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "review_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^brev_[A-Za-z0-9_-]+$"
+        },
+        "unknown_reason": {
+          "$ref": "#/$defs/NullableReason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "review_id": {
+                "type": "string"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "lower_s": {
+                "type": "number"
+              },
+              "upper_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "review_id": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "unknown_reason": {
+                "$ref": "#/$defs/Reason"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SourceFrameKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "timebase_id",
+        "timebase_version",
+        "presentation_index"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timebase_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "presentation_index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "PhaseEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_id",
+        "source_frame_keys",
+        "observation_status",
+        "unknown_reason"
+      ],
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_frame_keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/SourceFrameKey"
+          }
+        },
+        "observation_status": {
+          "enum": [
+            "observed",
+            "not_observed",
+            "unknown"
+          ]
+        },
+        "unknown_reason": {
+          "$ref": "#/$defs/NullableReason"
+        }
+      }
+    },
+    "PhaseEvidenceSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before_state",
+        "process",
+        "after_state",
+        "counter_evidence"
+      ],
+      "properties": {
+        "before_state": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseEvidence"
+          }
+        },
+        "process": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseEvidence"
+          }
+        },
+        "after_state": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseEvidence"
+          }
+        },
+        "counter_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseEvidence"
+          }
+        }
+      }
+    },
+    "EvidenceConfidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "policy_ref",
+        "basis",
+        "content_verification_status",
+        "calibration_ref",
+        "producer_score",
+        "producer_score_semantics"
+      ],
+      "properties": {
+        "level": {
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "not_applicable"
+          ]
+        },
+        "policy_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "basis": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/LocalizedText"
+          }
+        },
+        "content_verification_status": {
+          "enum": [
+            "supported",
+            "unsupported",
+            "undecidable",
+            "not_performed"
+          ]
+        },
+        "calibration_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "producer_score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "producer_score_semantics": {
+          "enum": [
+            "uncalibrated",
+            "calibrated",
+            "not_provided"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "level": {
+                "const": "high"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "content_verification_status": {
+                "const": "supported"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "producer_score_semantics": {
+                "const": "calibrated"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "producer_score": {
+                "type": "number"
+              },
+              "calibration_ref": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "EntityGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entity_graph_id",
+        "investigation_id",
+        "revision",
+        "as_of",
+        "status",
+        "entities",
+        "tracklets",
+        "regions",
+        "timelines",
+        "instances",
+        "relation_ids",
+        "count_semantics"
+      ],
+      "properties": {
+        "entity_graph_id": {
+          "type": "string",
+          "pattern": "^eg_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "building",
+            "active",
+            "stale",
+            "withdrawn"
+          ]
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entity_id",
+              "video_id",
+              "cls",
+              "anonymous_label",
+              "first_t",
+              "last_t",
+              "tracklet_ids",
+              "appearance_candidate_ids",
+              "merged_into",
+              "continuity",
+              "evidence_ids",
+              "identity_claim_prohibited"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "video_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cls": {
+                "type": "string",
+                "minLength": 1
+              },
+              "anonymous_label": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "first_t": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "last_t": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "tracklet_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "appearance_candidate_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "merged_into": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "continuity": {
+                "enum": [
+                  "continuous",
+                  "candidate",
+                  "broken",
+                  "unknown"
+                ]
+              },
+              "evidence_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "identity_claim_prohibited": {
+                "const": true
+              }
+            }
+          }
+        },
+        "tracklets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tracklet_id",
+              "entity_id",
+              "video_id",
+              "points",
+              "observation_ids",
+              "status",
+              "continuity_candidates"
+            ],
+            "properties": {
+              "tracklet_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "entity_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "video_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "points": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "t",
+                    "frame_no",
+                    "bbox",
+                    "coordinate_space"
+                  ],
+                  "properties": {
+                    "t": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "frame_no": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    },
+                    "bbox": {
+                      "type": "array",
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "coordinate_space": {
+                      "enum": [
+                        "normalized_xyxy",
+                        "pixel_xyxy"
+                      ]
+                    }
+                  }
+                }
+              },
+              "observation_ids": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "status": {
+                "enum": [
+                  "candidate",
+                  "active",
+                  "fragmented",
+                  "merged",
+                  "broken",
+                  "withdrawn"
+                ]
+              },
+              "continuity_candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "to_tracklet_id",
+                    "method",
+                    "evidence_ids",
+                    "confidence",
+                    "status",
+                    "cross_shot",
+                    "cross_source",
+                    "identity_assertion"
+                  ],
+                  "properties": {
+                    "to_tracklet_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "method": {
+                      "$ref": "#/$defs/MethodRef"
+                    },
+                    "evidence_ids": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "confidence": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "status": {
+                      "enum": [
+                        "candidate",
+                        "accepted",
+                        "rejected"
+                      ]
+                    },
+                    "cross_shot": {
+                      "type": "boolean"
+                    },
+                    "cross_source": {
+                      "type": "boolean"
+                    },
+                    "identity_assertion": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "region_id",
+              "video_id",
+              "label",
+              "roi",
+              "calibrated"
+            ],
+            "properties": {
+              "region_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "video_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "roi": {
+                "$ref": "#/$defs/ROI"
+              },
+              "calibrated": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "timelines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entity_id",
+              "state",
+              "t",
+              "evidence_ids",
+              "confidence",
+              "base_confidence",
+              "source",
+              "cross_shot",
+              "note"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "appearing",
+                  "visible",
+                  "occluded",
+                  "offscreen",
+                  "reappeared",
+                  "lost"
+                ]
+              },
+              "t": {
+                "type": "number",
+                "minimum": 0
+              },
+              "evidence_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "confidence": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "base_confidence": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "source": {
+                "enum": [
+                  "observed",
+                  "inferred"
+                ]
+              },
+              "cross_shot": {
+                "type": "boolean"
+              },
+              "note": {
+                "$ref": "#/$defs/NullableReason"
+              }
+            }
+          }
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "instance_id",
+              "kind",
+              "t_start",
+              "t_end",
+              "actor_entity_id",
+              "actor_candidate_ids",
+              "action_criteria_ref",
+              "measurement_id",
+              "evidence_ids",
+              "alternative_hypothesis_ids",
+              "merged_from",
+              "split_reason",
+              "boundary",
+              "ordinal_map",
+              "activity_status",
+              "activity_observed",
+              "outcome_observed",
+              "outcome_status",
+              "end_visibility",
+              "phase_evidence",
+              "state_confidence",
+              "boundary_refinement_ids",
+              "unknowns"
+            ],
+            "properties": {
+              "instance_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "actor_entity_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "actor_candidate_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "action_criteria_ref": {
+                "type": "string",
+                "minLength": 1
+              },
+              "measurement_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidence_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "alternative_hypothesis_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^hyp_[A-Za-z0-9_-]+$"
+                }
+              },
+              "merged_from": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "split_reason": {
+                "$ref": "#/$defs/NullableReason"
+              },
+              "boundary": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "t_start_uncertainty_s",
+                  "t_end_uncertainty_s",
+                  "continuous",
+                  "candidate_t_start",
+                  "candidate_t_end",
+                  "start_interval",
+                  "end_interval"
+                ],
+                "properties": {
+                  "t_start_uncertainty_s": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "t_end_uncertainty_s": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "continuous": {
+                    "type": "boolean"
+                  },
+                  "candidate_t_start": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "candidate_t_end": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "start_interval": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/BoundaryInterval"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "end_interval": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/BoundaryInterval"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "ordinal_map": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ordinal",
+                    "instance_id",
+                    "as_of"
+                  ],
+                  "properties": {
+                    "ordinal": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "instance_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "as_of": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              },
+              "activity_status": {
+                "enum": [
+                  "candidate",
+                  "ongoing",
+                  "completed",
+                  "interrupted",
+                  "undeterminable"
+                ]
+              },
+              "activity_observed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "outcome_observed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "outcome_status": {
+                "enum": [
+                  "not_assessed",
+                  "succeeded",
+                  "failed",
+                  "undeterminable"
+                ]
+              },
+              "end_visibility": {
+                "enum": [
+                  "visible",
+                  "occluded",
+                  "outside_clip",
+                  "cut",
+                  "unknown"
+                ]
+              },
+              "phase_evidence": {
+                "$ref": "#/$defs/PhaseEvidenceSet"
+              },
+              "state_confidence": {
+                "$ref": "#/$defs/EvidenceConfidence"
+              },
+              "boundary_refinement_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^brev_[A-Za-z0-9_-]+$"
+                }
+              },
+              "unknowns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Reason"
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "activity_status": {
+                      "const": "ongoing"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "activity_observed": {
+                      "const": true
+                    },
+                    "phase_evidence": {
+                      "properties": {
+                        "process": {
+                          "minItems": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "activity_status": {
+                      "const": "completed"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "activity_observed": {
+                      "const": true
+                    },
+                    "end_visibility": {
+                      "const": "visible"
+                    },
+                    "phase_evidence": {
+                      "properties": {
+                        "before_state": {
+                          "minItems": 1
+                        },
+                        "process": {
+                          "minItems": 1
+                        },
+                        "after_state": {
+                          "minItems": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "activity_status": {
+                      "const": "interrupted"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "activity_observed": {
+                      "const": true
+                    },
+                    "end_visibility": {
+                      "const": "visible"
+                    },
+                    "phase_evidence": {
+                      "properties": {
+                        "process": {
+                          "minItems": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "activity_observed": {
+                      "const": false
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "phase_evidence": {
+                      "properties": {
+                        "counter_evidence": {
+                          "minItems": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "outcome_observed": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "phase_evidence": {
+                      "properties": {
+                        "after_state": {
+                          "minItems": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "outcome_observed": {
+                      "const": false
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "phase_evidence": {
+                      "properties": {
+                        "counter_evidence": {
+                          "minItems": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "outcome_observed": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "outcome_status": {
+                      "enum": [
+                        "not_assessed",
+                        "undeterminable"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "outcome_status": {
+                      "enum": [
+                        "succeeded",
+                        "failed"
+                      ]
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "outcome_observed": {
+                      "const": true
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "activity_status": {
+                      "const": "undeterminable"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "unknowns": {
+                      "minItems": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "relation_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^rel_[A-Za-z0-9_-]+$"
+          }
+        },
+        "count_semantics": {
+          "$ref": "#/$defs/CountSemantics"
+        }
+      }
+    },
+    "HypothesisSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hypothesis_set_id",
+        "investigation_id",
+        "revision",
+        "as_of",
+        "status",
+        "hypotheses",
+        "supersedes_set_id"
+      ],
+      "properties": {
+        "hypothesis_set_id": {
+          "type": "string",
+          "pattern": "^hs_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "settled",
+            "stale",
+            "withdrawn"
+          ]
+        },
+        "hypotheses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "hypothesis_id",
+              "question_id",
+              "statement",
+              "status",
+              "support_evidence_ids",
+              "counter_evidence_ids",
+              "unknowns",
+              "alternative_hypothesis_ids",
+              "next_actions",
+              "mechanism_candidate",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "hypothesis_id": {
+                "type": "string",
+                "pattern": "^hyp_[A-Za-z0-9_-]+$"
+              },
+              "question_id": {
+                "type": "string",
+                "pattern": "^q_[A-Za-z0-9_-]+$"
+              },
+              "statement": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "status": {
+                "enum": [
+                  "proposed",
+                  "active",
+                  "supported",
+                  "falsified",
+                  "undetermined",
+                  "withdrawn"
+                ]
+              },
+              "support_evidence_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "counter_evidence_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "unknowns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "text"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+                    },
+                    "text": {
+                      "$ref": "#/$defs/LocalizedText"
+                    }
+                  }
+                }
+              },
+              "alternative_hypothesis_ids": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^hyp_[A-Za-z0-9_-]+$"
+                }
+              },
+              "next_actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action_id",
+                    "capability_id",
+                    "arguments",
+                    "expected_evidence_gain",
+                    "why"
+                  ],
+                  "properties": {
+                    "action_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "capability_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "expected_evidence_gain": {
+                      "$ref": "#/$defs/LocalizedText"
+                    },
+                    "why": {
+                      "$ref": "#/$defs/LocalizedText"
+                    }
+                  }
+                }
+              },
+              "mechanism_candidate": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "subject_entity_id",
+                  "object_entity_id",
+                  "predicate",
+                  "time_order"
+                ],
+                "properties": {
+                  "subject_entity_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "object_entity_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "predicate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "time_order": {
+                    "enum": [
+                      "before",
+                      "overlap",
+                      "after",
+                      "unknown"
+                    ]
+                  }
+                }
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "supersedes_set_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^hs_[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    "CoverageProjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "t_start",
+        "t_end",
+        "question_id",
+        "coverage_ids",
+        "timestamps",
+        "max_gap_s",
+        "roi",
+        "modality",
+        "semantic_status",
+        "measurement_validity"
+      ],
+      "properties": {
+        "t_start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "t_end": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "question_id": {
+          "type": "string",
+          "pattern": "^q_[A-Za-z0-9_-]+$"
+        },
+        "coverage_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^cov_[A-Za-z0-9_-]+$"
+          }
+        },
+        "timestamps": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "max_gap_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "roi": {
+          "$ref": "#/$defs/ROI"
+        },
+        "modality": {
+          "enum": [
+            "visual",
+            "audio",
+            "ocr",
+            "asr",
+            "metadata"
+          ]
+        },
+        "semantic_status": {
+          "enum": [
+            "pending",
+            "succeeded",
+            "failed",
+            "not_applicable",
+            "unknown"
+          ]
+        },
+        "measurement_validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "not_applicable",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "CoverageCube": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage_cube_id",
+        "investigation_id",
+        "revision",
+        "as_of",
+        "observation_ids",
+        "partitions",
+        "failed_history",
+        "negative_assessments"
+      ],
+      "properties": {
+        "coverage_cube_id": {
+          "type": "string",
+          "pattern": "^cc_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "observation_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^cov_[A-Za-z0-9_-]+$"
+          }
+        },
+        "partitions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inspected",
+            "measured",
+            "sampled",
+            "indexed",
+            "failed",
+            "unknown"
+          ],
+          "properties": {
+            "inspected": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CoverageProjection"
+              }
+            },
+            "measured": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CoverageProjection"
+              }
+            },
+            "sampled": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CoverageProjection"
+              }
+            },
+            "indexed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CoverageProjection"
+              }
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CoverageProjection"
+              }
+            },
+            "unknown": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CoverageProjection"
+              }
+            }
+          }
+        },
+        "failed_history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CoverageProjection"
+          }
+        },
+        "negative_assessments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "question_id",
+              "claim_id",
+              "time_ok",
+              "space_ok",
+              "entity_ok",
+              "modality_ok",
+              "density_ok",
+              "control_ok",
+              "unknown_failed_clear",
+              "allowed",
+              "blockers"
+            ],
+            "properties": {
+              "question_id": {
+                "type": "string",
+                "pattern": "^q_[A-Za-z0-9_-]+$"
+              },
+              "claim_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "time_ok": {
+                "type": "boolean"
+              },
+              "space_ok": {
+                "type": "boolean"
+              },
+              "entity_ok": {
+                "type": "boolean"
+              },
+              "modality_ok": {
+                "type": "boolean"
+              },
+              "density_ok": {
+                "type": "boolean"
+              },
+              "control_ok": {
+                "type": "boolean"
+              },
+              "unknown_failed_clear": {
+                "type": "boolean"
+              },
+              "allowed": {
+                "type": "boolean"
+              },
+              "blockers": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{1,63}$"
+                }
+              }
+            }
+          }
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CoverageObservation"
+          }
+        },
+        "source_observations": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/TypedObservation"
+          }
+        }
+      }
+    },
+    "BudgetDimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "limit",
+        "used",
+        "remaining",
+        "unit"
+      ],
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "used": {
+          "$ref": "#/$defs/NullableNumber"
+        },
+        "remaining": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "enum": [
+            "calls",
+            "tokens",
+            "seconds",
+            "frames",
+            "bytes"
+          ]
+        }
+      }
+    },
+    "CostEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_id",
+        "tool_invocation_id",
+        "trace_event_id",
+        "kind",
+        "capability_id",
+        "model_profile_id",
+        "prompt_version",
+        "usage",
+        "unknown_dimensions",
+        "recorded_at"
+      ],
+      "properties": {
+        "entry_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool_invocation_id": {
+          "type": "string",
+          "pattern": "^call_[A-Za-z0-9_-]+$"
+        },
+        "trace_event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "direct_model",
+            "indirect_model",
+            "tool",
+            "local_compute",
+            "media_decode",
+            "storage"
+          ]
+        },
+        "capability_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model_profile_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "$ref": "#/$defs/BudgetUsage"
+        },
+        "unknown_dimensions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "model_calls",
+              "input_tokens",
+              "output_tokens",
+              "cpu_s",
+              "wall_s",
+              "decoded_frames",
+              "storage_bytes"
+            ]
+          }
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "BudgetLedger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "budget_ledger_id",
+        "investigation_id",
+        "revision",
+        "as_of",
+        "limits",
+        "entries",
+        "expansions",
+        "degradations",
+        "balance_state",
+        "stopped_by_budget",
+        "status"
+      ],
+      "properties": {
+        "budget_ledger_id": {
+          "type": "string",
+          "pattern": "^bl_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "model_calls",
+            "input_tokens",
+            "output_tokens",
+            "cpu_s",
+            "wall_s",
+            "decoded_frames",
+            "storage_bytes"
+          ],
+          "properties": {
+            "model_calls": {
+              "$ref": "#/$defs/BudgetDimension"
+            },
+            "input_tokens": {
+              "$ref": "#/$defs/BudgetDimension"
+            },
+            "output_tokens": {
+              "$ref": "#/$defs/BudgetDimension"
+            },
+            "cpu_s": {
+              "$ref": "#/$defs/BudgetDimension"
+            },
+            "wall_s": {
+              "$ref": "#/$defs/BudgetDimension"
+            },
+            "decoded_frames": {
+              "$ref": "#/$defs/BudgetDimension"
+            },
+            "storage_bytes": {
+              "$ref": "#/$defs/BudgetDimension"
+            }
+          }
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CostEntry"
+          }
+        },
+        "expansions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "expansion_id",
+              "delta",
+              "reason",
+              "approval_source",
+              "approved_by",
+              "approved_at"
+            ],
+            "properties": {
+              "expansion_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "delta": {
+                "$ref": "#/$defs/BudgetUsage"
+              },
+              "reason": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "approval_source": {
+                "enum": [
+                  "user",
+                  "tenant_policy"
+                ]
+              },
+              "approved_by": {
+                "type": "string",
+                "minLength": 1
+              },
+              "approved_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "degradations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "parameter_changes",
+              "reason",
+              "recorded_at"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,63}$"
+              },
+              "parameter_changes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "reason": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "recorded_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "balance_state": {
+          "enum": [
+            "within_limit",
+            "near_limit",
+            "exhausted",
+            "unknown",
+            "closed"
+          ]
+        },
+        "stopped_by_budget": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "exhausted",
+            "closed"
+          ]
+        }
+      }
+    },
+    "DeliveryItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delivery_id",
+        "kind",
+        "requirement",
+        "title",
+        "status",
+        "requested_claim_ids",
+        "artifact_refs",
+        "validation",
+        "missing_reason",
+        "alternatives",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^del_[A-Za-z0-9_-]+$"
+        },
+        "kind": {
+          "enum": [
+            "screenshot",
+            "clip",
+            "list",
+            "report",
+            "annotation",
+            "dossier"
+          ]
+        },
+        "requirement": {
+          "enum": [
+            "required",
+            "optional"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "queued",
+            "building",
+            "validating",
+            "delivered",
+            "missing",
+            "failed",
+            "cancelled",
+            "superseded"
+          ]
+        },
+        "requested_claim_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "artifact_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "artifact_id",
+              "kind",
+              "sha256",
+              "content_type",
+              "size_bytes",
+              "download_ref"
+            ],
+            "properties": {
+              "artifact_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{64}$"
+              },
+              "content_type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "download_ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "validation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "exists",
+            "schema_valid",
+            "content_valid",
+            "references_valid",
+            "bilingual_valid",
+            "checked_at",
+            "error_codes"
+          ],
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            },
+            "schema_valid": {
+              "type": "boolean"
+            },
+            "content_valid": {
+              "type": "boolean"
+            },
+            "references_valid": {
+              "type": "boolean"
+            },
+            "bilingual_valid": {
+              "type": "boolean"
+            },
+            "checked_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "error_codes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,63}$"
+              }
+            }
+          }
+        },
+        "missing_reason": {
+          "$ref": "#/$defs/NullableReason"
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "capability_id",
+              "description"
+            ],
+            "properties": {
+              "capability_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "$ref": "#/$defs/LocalizedText"
+              }
+            }
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "DeliveryState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delivery_state_id",
+        "investigation_id",
+        "revision",
+        "as_of",
+        "contract_revision",
+        "items",
+        "status"
+      ],
+      "properties": {
+        "delivery_state_id": {
+          "type": "string",
+          "pattern": "^ds_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "contract_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeliveryItem"
+          }
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "partial",
+            "complete",
+            "cancelled"
+          ]
+        }
+      }
+    },
+    "SourceJointState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sources",
+        "selection_reason",
+        "conflict_ids"
+      ],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "child_investigation_id",
+              "status",
+              "clock_offset_s",
+              "clock_uncertainty_s",
+              "topology_ref",
+              "evidence_ids",
+              "failed_ranges"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "child_investigation_id": {
+                "$ref": "#/$defs/NullableInvestigationId"
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "partial",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              "clock_offset_s": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "clock_uncertainty_s": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "topology_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidence_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "failed_ranges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Window"
+                }
+              }
+            }
+          }
+        },
+        "selection_reason": {
+          "$ref": "#/$defs/NullableReason"
+        },
+        "conflict_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "WorkingSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "working_set_id",
+        "investigation_id",
+        "tenant_id",
+        "user_id",
+        "revision",
+        "parent_revision",
+        "as_of",
+        "created_at",
+        "trace_cursor",
+        "task_contract_ref",
+        "question_graph",
+        "entity_graph",
+        "hypothesis_set",
+        "evidence_graph_ref",
+        "coverage_cube",
+        "budget_ledger",
+        "delivery_state",
+        "source_joint_state",
+        "evidence_unit_refs",
+        "fingerprints",
+        "invalidations",
+        "compression",
+        "status"
+      ],
+      "properties": {
+        "working_set_id": {
+          "type": "string",
+          "pattern": "^wrk_[A-Za-z0-9_-]+$"
+        },
+        "investigation_id": {
+          "$ref": "#/$defs/InvestigationId"
+        },
+        "tenant_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parent_revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "trace_cursor": {
+          "$ref": "#/$defs/TraceRef"
+        },
+        "task_contract_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "task_contract_id",
+            "revision"
+          ],
+          "properties": {
+            "task_contract_id": {
+              "type": "string",
+              "pattern": "^tsc_[A-Za-z0-9_-]+$"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "question_graph": {
+          "$ref": "#/$defs/QuestionGraph"
+        },
+        "entity_graph": {
+          "$ref": "#/$defs/EntityGraph"
+        },
+        "hypothesis_set": {
+          "$ref": "#/$defs/HypothesisSet"
+        },
+        "evidence_graph_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "graph_id",
+            "revision",
+            "head_claim_ids"
+          ],
+          "properties": {
+            "graph_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "head_claim_ids": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "coverage_cube": {
+          "$ref": "#/$defs/CoverageCube"
+        },
+        "budget_ledger": {
+          "$ref": "#/$defs/BudgetLedger"
+        },
+        "delivery_state": {
+          "$ref": "#/$defs/DeliveryState"
+        },
+        "source_joint_state": {
+          "$ref": "#/$defs/SourceJointState"
+        },
+        "evidence_unit_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "unit_id",
+              "lookup_status",
+              "reason",
+              "acceptance_policy_ref"
+            ],
+            "properties": {
+              "unit_id": {
+                "type": "string",
+                "pattern": "^eu_[A-Za-z0-9_-]+$"
+              },
+              "lookup_status": {
+                "enum": [
+                  "match",
+                  "mismatch",
+                  "stale"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "acceptance_policy_ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "fingerprints": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Fingerprint"
+          }
+        },
+        "invalidations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "fingerprint_item",
+              "affected_refs",
+              "reason",
+              "as_of"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,63}$"
+              },
+              "fingerprint_item": {
+                "enum": [
+                  "content_hash",
+                  "timebase_version",
+                  "index_version",
+                  "criteria_version",
+                  "model_profile_id",
+                  "tool_versions",
+                  "prompt_version",
+                  "withdrawal"
+                ]
+              },
+              "affected_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "reason": {
+                "$ref": "#/$defs/LocalizedText"
+              },
+              "as_of": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        },
+        "compression": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applied",
+            "dropped_counts",
+            "declaration",
+            "recovery_refs"
+          ],
+          "properties": {
+            "applied": {
+              "type": "boolean"
+            },
+            "dropped_counts": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "declaration": {
+              "$ref": "#/$defs/NullableReason"
+            },
+            "recovery_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "status": {
+          "enum": [
+            "current",
+            "superseded",
+            "invalidated",
+            "restoring"
+          ]
+        }
+      }
+    },
+    "CoverageObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.1.0",
+          "default": "1.1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "coverage_id": {
+          "pattern": "^cov_[A-Za-z0-9_-]+$",
+          "title": "Coverage Id",
+          "type": "string"
+        },
+        "investigation_id": {
+          "pattern": "^inv_[A-Za-z0-9_-]+$",
+          "title": "Investigation Id",
+          "type": "string"
+        },
+        "tenant_id": {
+          "minLength": 1,
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "user_id": {
+          "minLength": 1,
+          "title": "User Id",
+          "type": "string"
+        },
+        "working_set_revision": {
+          "minimum": 1,
+          "title": "Working Set Revision",
+          "type": "integer"
+        },
+        "question_id": {
+          "pattern": "^q_[A-Za-z0-9_-]+$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "observation_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Observation Ids",
+          "type": "array"
+        },
+        "tool_invocation_id": {
+          "anyOf": [
+            {
+              "pattern": "^call_[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Invocation Id"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "timebase_id": {
+          "minLength": 1,
+          "title": "Timebase Id",
+          "type": "string"
+        },
+        "window": {
+          "$ref": "#/$defs/Window"
+        },
+        "timestamps": {
+          "items": {
+            "$ref": "#/$defs/ObservedInstant"
+          },
+          "title": "Timestamps",
+          "type": "array"
+        },
+        "max_gap_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Gap S"
+        },
+        "roi": {
+          "$ref": "#/$defs/ROI"
+        },
+        "modality": {
+          "enum": [
+            "visual",
+            "audio",
+            "ocr",
+            "asr",
+            "metadata"
+          ],
+          "title": "Modality",
+          "type": "string"
+        },
+        "method": {
+          "$ref": "#/$defs/MethodRef"
+        },
+        "partition": {
+          "enum": [
+            "inspected",
+            "measured",
+            "sampled",
+            "indexed",
+            "failed",
+            "unknown"
+          ],
+          "title": "Partition",
+          "type": "string"
+        },
+        "semantic_status": {
+          "enum": [
+            "pending",
+            "succeeded",
+            "failed",
+            "not_applicable",
+            "unknown"
+          ],
+          "title": "Semantic Status",
+          "type": "string"
+        },
+        "semantic_failure_code": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Semantic Failure Code"
+        },
+        "measurement_validity": {
+          "enum": [
+            "valid",
+            "invalid",
+            "not_applicable",
+            "unknown"
+          ],
+          "title": "Measurement Validity",
+          "type": "string"
+        },
+        "measurement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Measurement Ids",
+          "type": "array"
+        },
+        "control": {
+          "$ref": "#/$defs/Control"
+        },
+        "record_status": {
+          "enum": [
+            "staged",
+            "committed",
+            "withdrawn"
+          ],
+          "title": "Record Status",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "supersedes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Supersedes",
+          "type": "array"
+        },
+        "as_of": {
+          "format": "date-time",
+          "title": "As Of",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "derivation": {
+          "enum": [
+            "tool_result",
+            "compensation",
+            "complement",
+            "retry"
+          ],
+          "title": "Derivation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "coverage_id",
+        "investigation_id",
+        "tenant_id",
+        "user_id",
+        "working_set_revision",
+        "question_id",
+        "tool_invocation_id",
+        "source_id",
+        "timebase_id",
+        "window",
+        "roi",
+        "modality",
+        "method",
+        "partition",
+        "semantic_status",
+        "measurement_validity",
+        "control",
+        "record_status",
+        "revision",
+        "as_of",
+        "created_at",
+        "derivation"
+      ],
+      "title": "CoverageObservation",
+      "type": "object"
+    },
+    "CoverageObservation_ArtifactRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "kind": {
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[A-Fa-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "kind",
+        "sha256"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "CoverageObservation_CodecTimeBase": {
+      "additionalProperties": false,
+      "properties": {
+        "numerator": {
+          "minimum": 1,
+          "title": "Numerator",
+          "type": "integer"
+        },
+        "denominator": {
+          "minimum": 1,
+          "title": "Denominator",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "title": "CodecTimeBase",
+      "type": "object"
+    },
+    "CoverageObservation_Control": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "not_required",
+            "pending",
+            "valid",
+            "invalid",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "control_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Control Id"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason Code"
+        }
+      },
+      "required": [
+        "status",
+        "control_id"
+      ],
+      "title": "Control",
+      "type": "object"
+    },
+    "CoverageObservation_LocalizedText": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "CoverageObservation_MethodRef": {
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {
+          "pattern": "^[a-z][a-z0-9_.-]{1,127}$",
+          "title": "Capability Id",
+          "type": "string"
+        },
+        "capability_version": {
+          "minLength": 1,
+          "title": "Capability Version",
+          "type": "string"
+        },
+        "provider_id": {
+          "minLength": 1,
+          "title": "Provider Id",
+          "type": "string"
+        },
+        "provider_version": {
+          "minLength": 1,
+          "title": "Provider Version",
+          "type": "string"
+        },
+        "parameters_hash": {
+          "minLength": 8,
+          "title": "Parameters Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability_id",
+        "capability_version",
+        "provider_id",
+        "provider_version",
+        "parameters_hash"
+      ],
+      "title": "MethodRef",
+      "type": "object"
+    },
+    "CoverageObservation_ObservedInstant": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "frame_no": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame No"
+        },
+        "observation_id": {
+          "pattern": "^obs_[A-Za-z0-9_-]+$",
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "source_frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceFrameLocator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "observation_id",
+        "source_frame"
+      ],
+      "title": "ObservedInstant",
+      "type": "object"
+    },
+    "CoverageObservation_ROI": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "full_frame",
+            "bounding_box",
+            "polygon",
+            "not_applicable"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "coordinate_space": {
+          "enum": [
+            "normalized_xyxy",
+            "pixel_xyxy",
+            "normalized_polygon",
+            "pixel_polygon",
+            "srid",
+            "not_applicable"
+          ],
+          "title": "Coordinate Space",
+          "type": "string"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "polygon": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Polygon"
+        },
+        "frame_width": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Width"
+        },
+        "frame_height": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Height"
+        },
+        "srid": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Srid"
+        },
+        "target_entity_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Target Entity Ids",
+          "type": "array"
+        },
+        "target_tracklet_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Target Tracklet Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "coordinate_space"
+      ],
+      "title": "ROI",
+      "type": "object"
+    },
+    "CoverageObservation_SourceFrameLocator": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "stream_index": {
+          "minimum": 0,
+          "title": "Stream Index",
+          "type": "integer"
+        },
+        "timebase_id": {
+          "minLength": 1,
+          "title": "Timebase Id",
+          "type": "string"
+        },
+        "timebase_version": {
+          "minLength": 1,
+          "title": "Timebase Version",
+          "type": "string"
+        },
+        "presentation_index": {
+          "minimum": 0,
+          "title": "Presentation Index",
+          "type": "integer"
+        },
+        "decode_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decode Index"
+        },
+        "pts_ticks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pts Ticks"
+        },
+        "codec_time_base": {
+          "$ref": "#/$defs/CodecTimeBase"
+        },
+        "source_start_pts_ticks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Start Pts Ticks"
+        },
+        "pts_time_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pts Time S"
+        },
+        "normalized_t_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normalized T S"
+        },
+        "frame_artifact_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decode_status": {
+          "enum": [
+            "decoded",
+            "decode_error",
+            "dropped",
+            "unavailable"
+          ],
+          "title": "Decode Status",
+          "type": "string"
+        },
+        "seek_measurement_id": {
+          "anyOf": [
+            {
+              "pattern": "^seek_[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seek Measurement Id"
+        },
+        "clock_source": {
+          "enum": [
+            "decoded_pts",
+            "packet_pts",
+            "verified_cfr",
+            "synthesized_unverified"
+          ],
+          "title": "Clock Source",
+          "type": "string"
+        },
+        "calibration_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Calibration Ref"
+        },
+        "estimated": {
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "estimation_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceFrameReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "boundary_eligible": {
+          "title": "Boundary Eligible",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source_id",
+        "stream_index",
+        "timebase_id",
+        "timebase_version",
+        "presentation_index",
+        "codec_time_base",
+        "frame_artifact_ref",
+        "decode_status",
+        "clock_source",
+        "calibration_ref",
+        "estimated",
+        "estimation_reason",
+        "boundary_eligible"
+      ],
+      "title": "SourceFrameLocator",
+      "type": "object"
+    },
+    "CoverageObservation_SourceFrameReason": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        }
+      },
+      "required": [
+        "code",
+        "text"
+      ],
+      "title": "SourceFrameReason",
+      "type": "object"
+    },
+    "CoverageObservation_Window": {
+      "additionalProperties": false,
+      "properties": {
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "timebase_id": {
+          "minLength": 1,
+          "title": "Timebase Id",
+          "type": "string"
+        },
+        "timebase_version": {
+          "minLength": 1,
+          "title": "Timebase Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "timebase_id",
+        "timebase_version"
+      ],
+      "title": "Window",
+      "type": "object"
+    },
+    "TypedObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "observation_id": {
+          "pattern": "^obs_[A-Za-z0-9_-]+$",
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "investigation_id": {
+          "pattern": "^inv_[A-Za-z0-9_-]+$",
+          "title": "Investigation Id",
+          "type": "string"
+        },
+        "tenant_id": {
+          "minLength": 1,
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "user_id": {
+          "minLength": 1,
+          "title": "User Id",
+          "type": "string"
+        },
+        "observation_type": {
+          "enum": [
+            "visual",
+            "detection",
+            "tracking",
+            "ocr",
+            "asr",
+            "retrieval",
+            "human",
+            "tool_output"
+          ],
+          "title": "Observation Type",
+          "type": "string"
+        },
+        "tool_invocation_id": {
+          "anyOf": [
+            {
+              "pattern": "^call_[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Invocation Id"
+        },
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "content_hash": {
+          "minLength": 8,
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "timebase_id": {
+          "minLength": 1,
+          "title": "Timebase Id",
+          "type": "string"
+        },
+        "window": {
+          "$ref": "#/$defs/Window"
+        },
+        "timestamps": {
+          "items": {
+            "$ref": "#/$defs/ObservedInstant"
+          },
+          "minItems": 1,
+          "title": "Timestamps",
+          "type": "array"
+        },
+        "roi": {
+          "$ref": "#/$defs/ROI"
+        },
+        "modality": {
+          "enum": [
+            "visual",
+            "audio",
+            "ocr",
+            "asr",
+            "metadata"
+          ],
+          "title": "Modality",
+          "type": "string"
+        },
+        "method": {
+          "$ref": "#/$defs/MethodRef"
+        },
+        "raw_artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "title": "Raw Artifact Refs",
+          "type": "array"
+        },
+        "payload": {
+          "$ref": "#/$defs/ObservationPayload"
+        },
+        "validity": {
+          "$ref": "#/$defs/ObservationValidity"
+        },
+        "semantic_status": {
+          "enum": [
+            "pending",
+            "succeeded",
+            "failed",
+            "not_applicable",
+            "unknown"
+          ],
+          "title": "Semantic Status",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "supersedes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Supersedes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "observation_id",
+        "investigation_id",
+        "tenant_id",
+        "user_id",
+        "observation_type",
+        "tool_invocation_id",
+        "source_id",
+        "content_hash",
+        "timebase_id",
+        "window",
+        "timestamps",
+        "roi",
+        "modality",
+        "method",
+        "payload",
+        "validity",
+        "semantic_status",
+        "created_at"
+      ],
+      "title": "Observation",
+      "type": "object"
+    },
+    "TypedObservation_Acquisition": {
+      "additionalProperties": false,
+      "properties": {
+        "decoded_frame_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decoded Frame Count"
+        },
+        "model_input_frame_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Input Frame Count"
+        },
+        "semantic_success_frame_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Semantic Success Frame Count"
+        },
+        "actual_input_manifest_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "decoded_frame_count",
+        "model_input_frame_count",
+        "semantic_success_frame_count",
+        "actual_input_manifest_ref"
+      ],
+      "title": "Acquisition",
+      "type": "object"
+    },
+    "TypedObservation_ArtifactRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "kind": {
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[A-Fa-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "kind",
+        "sha256"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "TypedObservation_CodecTimeBase": {
+      "additionalProperties": false,
+      "properties": {
+        "numerator": {
+          "minimum": 1,
+          "title": "Numerator",
+          "type": "integer"
+        },
+        "denominator": {
+          "minimum": 1,
+          "title": "Denominator",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "title": "CodecTimeBase",
+      "type": "object"
+    },
+    "TypedObservation_LocalizedText": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "TypedObservation_MethodRef": {
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {
+          "pattern": "^[a-z][a-z0-9_.-]{1,127}$",
+          "title": "Capability Id",
+          "type": "string"
+        },
+        "capability_version": {
+          "minLength": 1,
+          "title": "Capability Version",
+          "type": "string"
+        },
+        "provider_id": {
+          "minLength": 1,
+          "title": "Provider Id",
+          "type": "string"
+        },
+        "provider_version": {
+          "minLength": 1,
+          "title": "Provider Version",
+          "type": "string"
+        },
+        "parameters_hash": {
+          "minLength": 8,
+          "title": "Parameters Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability_id",
+        "capability_version",
+        "provider_id",
+        "provider_version",
+        "parameters_hash"
+      ],
+      "title": "MethodRef",
+      "type": "object"
+    },
+    "TypedObservation_ModelQuote": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "lang": {
+          "minLength": 2,
+          "title": "Lang",
+          "type": "string"
+        },
+        "model_profile_id": {
+          "minLength": 1,
+          "title": "Model Profile Id",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "lang",
+        "model_profile_id",
+        "prompt_version"
+      ],
+      "title": "ModelQuote",
+      "type": "object"
+    },
+    "TypedObservation_ObservationPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quotes": {
+          "items": {
+            "$ref": "#/$defs/ModelQuote"
+          },
+          "title": "Quotes",
+          "type": "array"
+        },
+        "fields": {
+          "additionalProperties": true,
+          "title": "Fields",
+          "type": "object"
+        },
+        "acquisition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Acquisition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "summary"
+      ],
+      "title": "ObservationPayload",
+      "type": "object"
+    },
+    "TypedObservation_ObservationValidity": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "valid",
+            "invalid",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{1,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason Code"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "ObservationValidity",
+      "type": "object"
+    },
+    "TypedObservation_ObservedInstant": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "frame_no": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame No"
+        },
+        "observation_id": {
+          "pattern": "^obs_[A-Za-z0-9_-]+$",
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "source_frame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceFrameLocator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "t",
+        "observation_id",
+        "source_frame"
+      ],
+      "title": "ObservedInstant",
+      "type": "object"
+    },
+    "TypedObservation_ROI": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "full_frame",
+            "bounding_box",
+            "polygon",
+            "not_applicable"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "coordinate_space": {
+          "enum": [
+            "normalized_xyxy",
+            "pixel_xyxy",
+            "normalized_polygon",
+            "pixel_polygon",
+            "srid",
+            "not_applicable"
+          ],
+          "title": "Coordinate Space",
+          "type": "string"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "polygon": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Polygon"
+        },
+        "frame_width": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Width"
+        },
+        "frame_height": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame Height"
+        },
+        "srid": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Srid"
+        },
+        "target_entity_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Target Entity Ids",
+          "type": "array"
+        },
+        "target_tracklet_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Target Tracklet Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "coordinate_space"
+      ],
+      "title": "ROI",
+      "type": "object"
+    },
+    "TypedObservation_Reason": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "text"
+      ],
+      "title": "Reason",
+      "type": "object"
+    },
+    "TypedObservation_SourceFrameLocator": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "stream_index": {
+          "minimum": 0,
+          "title": "Stream Index",
+          "type": "integer"
+        },
+        "timebase_id": {
+          "minLength": 1,
+          "title": "Timebase Id",
+          "type": "string"
+        },
+        "timebase_version": {
+          "minLength": 1,
+          "title": "Timebase Version",
+          "type": "string"
+        },
+        "presentation_index": {
+          "minimum": 0,
+          "title": "Presentation Index",
+          "type": "integer"
+        },
+        "decode_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decode Index"
+        },
+        "pts_ticks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pts Ticks"
+        },
+        "codec_time_base": {
+          "$ref": "#/$defs/CodecTimeBase"
+        },
+        "source_start_pts_ticks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Start Pts Ticks"
+        },
+        "pts_time_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pts Time S"
+        },
+        "normalized_t_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normalized T S"
+        },
+        "frame_artifact_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decode_status": {
+          "enum": [
+            "decoded",
+            "decode_error",
+            "dropped",
+            "unavailable"
+          ],
+          "title": "Decode Status",
+          "type": "string"
+        },
+        "seek_measurement_id": {
+          "anyOf": [
+            {
+              "pattern": "^seek_[A-Za-z0-9_-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seek Measurement Id"
+        },
+        "clock_source": {
+          "enum": [
+            "decoded_pts",
+            "packet_pts",
+            "verified_cfr",
+            "synthesized_unverified"
+          ],
+          "title": "Clock Source",
+          "type": "string"
+        },
+        "calibration_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Calibration Ref"
+        },
+        "estimated": {
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "estimation_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceFrameReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "boundary_eligible": {
+          "title": "Boundary Eligible",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source_id",
+        "stream_index",
+        "timebase_id",
+        "timebase_version",
+        "presentation_index",
+        "codec_time_base",
+        "frame_artifact_ref",
+        "decode_status",
+        "clock_source",
+        "calibration_ref",
+        "estimated",
+        "estimation_reason",
+        "boundary_eligible"
+      ],
+      "title": "SourceFrameLocator",
+      "type": "object"
+    },
+    "TypedObservation_SourceFrameReason": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "text": {
+          "$ref": "#/$defs/LocalizedText"
+        }
+      },
+      "required": [
+        "code",
+        "text"
+      ],
+      "title": "SourceFrameReason",
+      "type": "object"
+    },
+    "TypedObservation_Window": {
+      "additionalProperties": false,
+      "properties": {
+        "t_start": {
+          "minimum": 0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0,
+          "title": "T End",
+          "type": "number"
+        },
+        "timebase_id": {
+          "minLength": 1,
+          "title": "Timebase Id",
+          "type": "string"
+        },
+        "timebase_version": {
+          "minLength": 1,
+          "title": "Timebase Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "timebase_id",
+        "timebase_version"
+      ],
+      "title": "Window",
+      "type": "object"
+    }
+  }
+}

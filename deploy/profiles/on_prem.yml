@@ -1,0 +1,17 @@
+profile_id: on_prem
+kind: on_prem
+display_name:
+  zh: 本地 Linux 服务器
+  en: On-prem Linux server
+data_residency: customer
+model_placement: central
+offline: false
+sync_policy: none
+capabilities:
+  allowed_kinds: [llm, vlm, embedding, detector, tracker, cv, retrieval, ocr, action]
+  central: [llm, vlm, embedding, detector, tracker, cv, retrieval, ocr, action]
+  edge: []
+  requires_central_for: []
+limits:
+  zh: 全部数据与模型在客户机房；模型网关可以是内网 OpenAI 兼容服务。
+  en: All data and models stay in the customer data centre; the model gateway may be an internal OpenAI-compatible service.

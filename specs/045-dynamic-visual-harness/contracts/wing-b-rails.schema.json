@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/045/wing-b-rails.schema.json",
+  "title": "045 Wing B OpenJiUwen Rails and Visual Working Memory",
+  "description": "Contracts for TaskPlanningRail, TaskCompletionRail, SubagentRail, SkillUseRail, and ContextEngine VisualWorkingMemory inside the single SessionRuntimeAdapter ReActAgent loop.",
+  "$defs": {
+    "PinnedVisualCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observation_id", "source_id", "window", "artifact_ref", "source_frame", "roi", "summary_zh", "summary_en", "pinned_reason", "pinned_at_revision"],
+      "properties": {
+        "observation_id": {"type": "string", "pattern": "^obs_[A-Za-z0-9_-]+$"},
+        "coverage_id": {"type": ["string", "null"]},
+        "source_id": {"type": "string", "minLength": 1},
+        "window": {"type": "object"},
+        "artifact_ref": {"type": "object"},
+        "source_frame": {"type": "object"},
+        "roi": {"type": "object"},
+        "summary_zh": {"type": "string", "minLength": 1},
+        "summary_en": {"type": "string", "minLength": 1},
+        "pinned_reason": {"type": "string", "enum": ["high_evidence", "active_hypothesis", "boundary_anchor", "user_referenced"]},
+        "pinned_at_revision": {"type": "integer", "minimum": 0}
+      }
+    },
+    "NegativeMemorySpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "source_id", "window", "roi", "coverage_id", "negative_ready"],
+      "properties": {
+        "question_id": {"type": "string", "minLength": 1},
+        "source_id": {"type": "string", "minLength": 1},
+        "window": {"type": "object"},
+        "roi": {"type": "object"},
+        "coverage_id": {"type": "string", "minLength": 1},
+        "max_gap_s": {"type": ["number", "null"], "minimum": 0},
+        "negative_ready": {"type": "boolean"}
+      }
+    },
+    "RetractedMemoryRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref_kind", "ref_id", "status", "reason_code"],
+      "properties": {
+        "ref_kind": {"type": "string", "enum": ["claim", "hypothesis"]},
+        "ref_id": {"type": "string", "minLength": 1},
+        "superseded_by_id": {"type": ["string", "null"]},
+        "status": {"type": "string", "enum": ["retracted", "superseded", "falsified"]},
+        "reason_code": {"type": "string", "minLength": 1}
+      }
+    },
+    "FoldingDeclaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applied", "folded_observation_ids", "preserved_pointer_count", "pinned_negative_count", "retracted_evicted_count"],
+      "properties": {
+        "applied": {"type": "boolean"},
+        "folded_observation_ids": {"type": "array", "items": {"type": "string"}},
+        "preserved_pointer_count": {"type": "integer", "minimum": 0},
+        "pinned_negative_count": {"type": "integer", "minimum": 0},
+        "retracted_evicted_count": {"type": "integer", "minimum": 0},
+        "token_budget_target": {"type": ["integer", "null"], "minimum": 0},
+        "token_estimate_before": {"type": ["integer", "null"], "minimum": 0},
+        "token_estimate_after": {"type": ["integer", "null"], "minimum": 0},
+        "declared_at": {"type": ["string", "null"]}
+      }
+    },
+    "VisualWorkingMemory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memory_schema_version", "investigation_id", "working_set_revision", "pinned_evidence", "entity_cards", "pinned_negative_spans", "retracted_items", "folding_declaration"],
+      "properties": {
+        "memory_schema_version": {"type": "string", "const": "045.visual-working-memory@1"},
+        "investigation_id": {"type": "string", "pattern": "^inv_[A-Za-z0-9_-]+$"},
+        "working_set_revision": {"type": "integer", "minimum": 0},
+        "pinned_evidence": {"type": "array", "items": {"$ref": "#/$defs/PinnedVisualCard"}},
+        "entity_cards": {"type": "array", "items": {"type": "object"}},
+        "pinned_negative_spans": {"type": "array", "items": {"$ref": "#/$defs/NegativeMemorySpan"}},
+        "retracted_items": {"type": "array", "items": {"$ref": "#/$defs/RetractedMemoryRef"}},
+        "folding_declaration": {"$ref": "#/$defs/FoldingDeclaration"}
+      }
+    },
+    "PlanningHintPacket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["working_set_revision", "open_required_questions", "active_hypotheses", "coverage_gaps", "suggested_graph_deltas"],
+      "properties": {
+        "working_set_revision": {"type": "integer", "minimum": 0},
+        "open_required_questions": {"type": "array", "items": {"type": "object"}},
+        "active_hypotheses": {"type": "array", "items": {"type": "object"}},
+        "coverage_gaps": {"type": "array", "items": {"type": "object"}},
+        "suggested_graph_deltas": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "CompletionGateDirective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blocked_stop", "stop_candidate_status", "blocking_reasons", "next_remediation_hints"],
+      "properties": {
+        "blocked_stop": {"type": "boolean"},
+        "stop_candidate_status": {"type": "string", "enum": ["answered", "partial", "unknown", "blocked"]},
+        "blocking_reasons": {"type": "array", "items": {"type": "object"}},
+        "next_remediation_hints": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "SubagentTaskLease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subagent_invocation_id", "parent_investigation_id", "parent_run_id", "tenant_id", "user_id", "authorized_source_ids", "allocated_budget", "objective_zh", "objective_en"],
+      "properties": {
+        "subagent_invocation_id": {"type": "string", "pattern": "^subinv_[A-Za-z0-9_-]+$"},
+        "parent_investigation_id": {"type": "string", "minLength": 1},
+        "parent_run_id": {"type": "string", "minLength": 1},
+        "tenant_id": {"type": "string", "minLength": 1},
+        "user_id": {"type": "string", "minLength": 1},
+        "authorized_source_ids": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1},
+        "allocated_budget": {"type": "object"},
+        "objective_zh": {"type": "string", "minLength": 1},
+        "objective_en": {"type": "string", "minLength": 1},
+        "merge_result": {"type": ["object", "null"]}
+      }
+    },
+    "SkillCardInjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_name", "skill_version", "allowed_registered_tools", "untrusted_source_notice"],
+      "properties": {
+        "skill_name": {"type": "string", "minLength": 1},
+        "skill_version": {"type": "string", "minLength": 1},
+        "pack_id": {"type": ["string", "null"]},
+        "allowed_registered_tools": {"type": "array", "items": {"type": "string"}},
+        "untrusted_source_notice": {"type": "string", "minLength": 1}
+      }
+    },
+    "RailTracePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rail_id", "hook_event", "working_set_revision", "action_taken", "reason"],
+      "properties": {
+        "rail_id": {"type": "string", "enum": ["task_planning_rail", "task_completion_rail", "subagent_rail", "skill_use_rail", "visual_working_memory"]},
+        "hook_event": {"type": "string", "enum": ["BEFORE_INVOKE", "BEFORE_MODEL_CALL", "AFTER_MODEL_CALL", "BEFORE_TOOL_CALL", "AFTER_TOOL_CALL", "AFTER_INVOKE", "ON_GET_CONTEXT_WINDOW"]},
+        "working_set_revision": {"type": "integer", "minimum": 0},
+        "action_taken": {"type": "string", "minLength": 1},
+        "reason": {"type": "object"}
+      }
+    }
+  }
+}

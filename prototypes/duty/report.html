@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>九问百目 · 视频异常事件六章节分析报告</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="duty.css">
+<link rel="stylesheet" href="run-pages.css">
+<style>
+/* 报告整体版面 */
+.report-layout{
+  display:flex;
+  gap:26px;
+  max-width:1240px;
+  margin:24px auto 60px;
+  padding:0 24px;
+  align-items:flex-start;
+}
+
+/* 左侧固定目录 */
+.report-toc{
+  width:230px;
+  flex-shrink:0;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:16px;
+  padding:16px;
+  box-shadow:var(--sh-1);
+  position:sticky;
+  top:80px;
+}
+.toc-title{
+  font-size:12px;
+  font-weight:700;
+  color:var(--faint);
+  letter-spacing:.5px;
+  margin-bottom:10px;
+  text-transform:uppercase;
+}
+.toc-item{
+  display:block;
+  padding:8px 10px;
+  border-radius:8px;
+  color:var(--ink-2);
+  font-size:13px;
+  text-decoration:none;
+  transition:all .15s;
+}
+.toc-item:hover{
+  background:var(--surface-2);
+  color:var(--brand);
+}
+.toc-item.active{
+  background:rgba(10,89,247,.08);
+  color:var(--brand);
+  font-weight:600;
+}
+
+/* 右侧：高规格报告白纸 */
+.report-paper{
+  flex:1;
+  min-width:0;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:20px;
+  padding:40px 48px;
+  box-shadow:var(--sh-2);
+}
+
+/* 报告抬头 */
+.paper-header{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  border-bottom:1px solid var(--line-2);
+  padding-bottom:22px;
+  margin-bottom:28px;
+}
+.report-title{
+  font-size:24px;
+  font-weight:700;
+  color:var(--brand-ink);
+  letter-spacing:-.4px;
+  margin:0 0 6px;
+}
+.report-subtitle{
+  font-size:13px;
+  color:var(--faint);
+}
+
+/* 章节容器 */
+.sec-block{
+  margin-top:32px;
+  padding-top:24px;
+  border-top:1px solid var(--line);
+}
+.sec-block:first-of-type{
+  margin-top:0;
+  padding-top:0;
+  border-top:0;
+}
+.sec-header{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:14px;
+}
+.sec-header h2{
+  font-size:18px;
+  font-weight:700;
+  color:var(--brand-ink);
+  margin:0;
+}
+
+/* 证据卡 */
+.evidence-box{
+  background:#FAFBFE;
+  border:1px solid rgba(10,89,247,.14);
+  border-radius:16px;
+  padding:20px;
+  margin-top:14px;
+  box-shadow:var(--sh-1);
+}
+
+/* 测量曲线模拟图 */
+.measure-chart{
+  background:#fff;
+  border:1px solid var(--line-2);
+  border-radius:10px;
+  padding:14px;
+  margin-top:10px;
+}
+.spark-bar{
+  height:40px;
+  display:flex;
+  align-items:flex-end;
+  gap:4px;
+  padding-top:8px;
+}
+.spark-bar span{
+  flex:1;
+  background:var(--brand);
+  opacity:.4;
+  border-radius:2px 2px 0 0;
+}
+.spark-bar span.hit{
+  background:var(--warn);
+  opacity:1;
+  height:100% !important;
+}
+
+/* 顶部操作条 */
+.topbar-actions{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+</style>
+</head>
+<body style="background:linear-gradient(180deg,#F8FAFD 0%,#EEF2F8 100%);">
+
+<!-- 顶栏 -->
+<header class="topbar">
+  <a class="btn sm ghost" href="home.html" style="font-weight:600;">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+    返回主控台
+  </a>
+  <div style="width:1px;height:20px;background:var(--line-2);"></div>
+  <div class="title">
+    <b>任务 #A-1042 · 视频异常事件六章节分析报告</b>
+    <small class="muted" id="reportTopMeta">运行 #A-1042 · 回答 v1 · 待人工复核 · 演示数据</small>
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="topbar-actions">
+    <a class="btn sm soft" href="investigate.html" title="回到当前运行与证据工作台">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12S18 17.5 12 17.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+      回跳证据工作台
+    </a>
+    <button class="btn sm" id="reportExportButton" onclick="exportReportMarkdown()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
+      导出 Markdown
+    </button>
+    <button class="btn sm primary" id="reportPrintButton" onclick="window.print()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
+      打印 / 导出 PDF
+    </button>
+  </div>
+</header>
+
+<!-- 报告版式：左侧章节目录 + 右侧正式报告纸 -->
+<div class="report-layout">
+  
+  <!-- 左：章节导航 -->
+  <aside class="report-toc">
+    <div class="toc-title">六章节目录 (Constitution)</div>
+    <div class="stack" style="gap:2px;">
+      <a class="toc-item active" href="#sec1">1 · 执行摘要</a>
+      <a class="toc-item" href="#sec2">2 · 事件时间线</a>
+      <a class="toc-item" href="#sec3">3 · 逐事件三元组证据链</a>
+      <a class="toc-item" href="#sec4">4 · 已知局限与诚实降级</a>
+      <a class="toc-item" href="#sec5">5 · 参数与成本对账</a>
+      <a class="toc-item" href="#sec6">6 · 人工复核建议与处置</a>
+    </div>
+
+    <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);line-height:1.6;">
+      <b>宪法原则固化：</b><br>
+      报告措辞严格保持「初步线索 / 建议人工复核」，不做责任最终认定。
+    </div>
+  </aside>
+
+  <!-- 右：报告正文白纸 -->
+  <article class="report-paper">
+    
+    <!-- 纸眉：品牌、报告编号与回答版本同时可见。 -->
+    <div class="paper-header">
+      <div>
+        <div class="report-brand-lockup">
+          <img class="report-brand-logo" src="assets/logo.png" alt="九问百目 Panoptes">
+          <span class="badge grey">内部工作件</span>
+        </div>
+        <div class="report-title">交通监控异常事件深度推理报告</div>
+        <div class="report-subtitle" id="reportPaperMeta">编号 #REP-20261024-1042 · 运行 #A-1042 · 回答 v1</div>
+      </div>
+      <div style="text-align:right;">
+        <span class="badge warn" id="reportRunBadge" style="font-size:12px;height:24px;padding:0 10px;">回答 v1 · 待人工复核</span>
+        <div class="faint mono" style="font-size:11px;margin-top:6px;">Run / Answer / Review 同源</div>
+      </div>
+    </div>
+
+    <div class="report-version-notice info" id="reportVersionNotice">
+      <span id="reportVersionText">本报告对应回答 v1，结论是“疑似碰擦”，仍待人工复核。图像投影重叠不等于物理接触，未查看区间不作否定。</span>
+    </div>
+
+    <div class="report-empty" id="reportUnavailable" hidden>
+      <span class="section-kicker">REPORT UNAVAILABLE</span>
+      <h2>当前还没有可生成的分析报告</h2>
+      <p>任务仍在计划或取证阶段。只有回答 v1 生成后，报告才会出现；系统不会用预写结论填补等待过程。</p>
+      <a class="btn primary" href="investigate.html">返回当前任务</a>
+    </div>
+
+    <!-- 1 · 执行摘要 -->
+    <section class="sec-block" id="sec1">
+      <div class="sec-header">
+        <h2>1 · 执行摘要 (Executive Summary)</h2>
+        <span class="badge warn">疑似事件 · 待复核</span>
+        <span class="badge info">场景包：交通监控 v2.1</span>
+        <span class="badge grey">来源：本地录像 · CAM-01</span>
+      </div>
+      <p style="font-size:14px;line-height:1.8;color:var(--ink-2);margin:0;">
+        本次分析围绕“白色 MPV 首次入镜时刻，以及其后是否与黄色外卖摩托车发生接触”展开。当前已索引范围内，MPV 于 <b>01:35</b> 首次入镜；<b>01:42.300</b> 两车区域出现图像投影重叠。上述观察支持“疑似碰擦”的候选解释，但阴影遮挡、视角压缩和缺少对向机位仍使物理接触无法确认。
+      </p>
+      <div style="margin-top:12px;padding:12px 14px;background:var(--surface-2);border-radius:10px;font-size:13px;color:var(--ink-2);line-height:1.6;">
+        <b>结论边界：</b>本报告区分观察、推断与未知。2D 投影重叠不直接等于物理接触或损毁；未查看区间不作否定，责任认定不属于本次机器回答。
+      </div>
+    </section>
+
+    <!-- 2 · 事件时间线 -->
+    <section class="sec-block" id="sec2">
+      <div class="sec-header">
+        <h2>2 · 事件时间线 (Event Timeline)</h2>
+      </div>
+
+      <!-- 覆盖条与工作台使用同一时间范围，索引包含细看。 -->
+      <div style="margin-bottom:18px;">
+        <div class="row" style="justify-content:space-between;font-size:12.5px;margin-bottom:8px;">
+          <b>全视频证据覆盖分布：</b>
+          <span class="faint">全长 372 秒 · 06:12</span>
+        </div>
+        <div class="coverage-track" aria-label="报告证据覆盖范围">
+          <span class="track-index" data-report-coverage="index"></span>
+          <span class="track-unseen" data-report-coverage="unseen"></span>
+          <span class="track-fine" data-report-coverage="fine"></span>
+        </div>
+        <div class="coverage-legend">
+          <span>细看 01:30–01:50 · <b id="reportFineDuration">20s</b></span>
+          <span>索引 00:00–04:20 · <b id="reportIndexDuration">4m20s</b>（含细看）</span>
+          <span>未查看 04:20–06:12 · <b id="reportUnseenDuration">1m52s</b></span>
+        </div>
+        <div class="coverage-note">未查看不等于未检出，更不等于没有事件；所有首次入镜与异常判断只在上述覆盖内成立。</div>
+      </div>
+
+      <!-- 时间线节点：观察与推断分开书写。 -->
+      <div class="stack" style="gap:14px;">
+        <div class="row" style="align-items:flex-start;gap:14px;">
+          <span class="mono" style="font-weight:700;color:var(--brand);width:60px;">01:35</span>
+          <div style="width:8px;height:8px;border-radius:50%;background:var(--brand);margin-top:6px;box-shadow:0 0 0 3px rgba(10,89,247,.2);"></div>
+          <div style="flex:1;font-size:13.5px;color:var(--ink-2);">
+            <b>观察 · 当前索引范围内首次入镜：</b>白色 MPV 从画面左侧进入十字路口；此前是否一直在画面外，现有覆盖不能说明。
+          </div>
+        </div>
+        <div class="row" style="align-items:flex-start;gap:14px;">
+          <span class="mono" style="font-weight:700;color:var(--warn-ink);width:60px;">01:42</span>
+          <div style="width:8px;height:8px;border-radius:50%;background:var(--warn);margin-top:6px;box-shadow:0 0 0 3px rgba(255,153,0,.25);"></div>
+          <div style="flex:1;font-size:13.5px;color:var(--ink);">
+            <b>观察 · 投影重叠候选点：</b>两车区域出现图像投影重叠，画面测量为 0.0px，持续约 1.25s；该测量不代表物理间距归零。
+          </div>
+        </div>
+        <div class="row" style="align-items:flex-start;gap:14px;">
+          <span class="mono" style="font-weight:700;color:var(--faint);width:60px;">01:46</span>
+          <div style="width:8px;height:8px;border-radius:50%;background:var(--faint);margin-top:6px;"></div>
+          <div style="flex:1;font-size:13.5px;color:var(--ink-2);">
+            <b>观察 · 两车分离：</b>MPV 继续前行，摩托车减速靠右；相对姿态变化可支持候选解释，但不能单独证明接触。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 · 原帧、测量与模型输出三元组 -->
+    <section class="sec-block" id="sec3">
+      <div class="sec-header">
+        <h2>3 · 逐事件三元组证据链 (Evidence Triplet)</h2>
+        <span class="badge info">原帧 / 测量 / 输出</span>
+      </div>
+
+      <div class="evidence-box">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+          <div>
+            <span class="badge warn" style="vertical-align:1px;">候选事件 #E-01</span>
+            <b style="font-size:15px;margin-left:6px;color:var(--brand-ink);">路口投影重叠 · 疑似碰擦</b>
+          </div>
+          <a class="btn sm soft" href="investigate.html?s=answer" style="height:28px;">
+            在证据工作台中逐帧复核 ↗
+          </a>
+        </div>
+
+        <!-- ① 关键帧原图序列 -->
+        <div style="margin-bottom:16px;">
+          <div style="font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:8px;">
+            ① 可回查关键帧原画（Observed Keyframes）
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div class="thumb" style="aspect-ratio:16/9;">
+              <img src="assets/frame-a.jpg" alt="01:35 当前索引范围内首次入镜">
+              <span class="t">01:35.000 · 当前索引范围内首次入镜</span>
+            </div>
+            <div class="thumb" style="aspect-ratio:16/9;border:2px solid var(--warn);">
+              <img src="assets/frame-b.jpg" alt="01:42 图像投影重叠候选帧">
+              <span class="t" style="background:var(--warn-ink);color:#fff;">01:42.300 · 图像投影重叠候选帧</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ② 图像投影测量，明确不是物理距离。 -->
+        <div style="margin-bottom:16px;">
+          <div style="font-size:12.5px;font-weight:600;color:var(--ink-2);">
+            ② 图像投影测量（Pixel-space Measurement）
+          </div>
+          <div class="measure-chart">
+            <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:6px;">
+              <span>两车区域投影间隙（px）：</span>
+              <span class="mono" style="color:var(--warn-ink);font-weight:700;">最小显示值 0.0px · 约 1.25s</span>
+            </div>
+            <div class="spark-bar" aria-label="投影测量示意">
+              <span style="height:80%;"></span>
+              <span style="height:65%;"></span>
+              <span style="height:50%;"></span>
+              <span style="height:35%;"></span>
+              <span style="height:15%;"></span>
+              <span class="hit" style="height:100%;" title="01:42 投影重叠候选点"></span>
+              <span style="height:25%;"></span>
+              <span style="height:60%;"></span>
+              <span style="height:85%;"></span>
+            </div>
+            <div class="row hint" style="justify-content:space-between;margin-top:6px;">
+              <span>01:38</span>
+              <span style="color:var(--warn-ink);font-weight:600;">01:42（投影重叠）</span>
+              <span>01:46</span>
+            </div>
+            <div class="report-demo-note">0.0px 是当前画面投影读数，不是物理间距，也不能单独证明接触。图形为原型演示，真实报告应绑定逐帧测量记录。</div>
+          </div>
+        </div>
+
+        <!-- ③ 模型输出只读摘录，不使用“口供”等拟人化措辞。 -->
+        <div>
+          <div style="font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:6px;">
+            ③ 模型输出摘录（Auditable Model Output）
+          </div>
+          <blockquote class="model-quote" style="margin:0;padding:12px 14px;background:#fff;border-left:3px solid var(--brand);border-radius:4px;font-size:13px;color:var(--ink-2);line-height:1.6;">
+            “在 01:42.300，白色 MPV 与外卖摩托车区域出现图像投影重叠，持续约 1.25s。结合相对姿态变化，支持<b>疑似碰擦</b>；由于遮挡和单目标定误差，当前不能确认物理接触、损伤或责任。”
+          </blockquote>
+          <div class="hint mono" style="margin-top:6px;">
+            回答版本：answer-v1 · 输出类型：观察 + 推断 + 未知 · 真实系统应保留只读原始输出与模型档案
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 4 · 已知局限与覆盖边界 -->
+    <section class="sec-block" id="sec4">
+      <div class="sec-header">
+        <h2>4 · 已知局限与诚实降级 (Known Limitations)</h2>
+        <span class="badge grey">诚实披露</span>
+      </div>
+      <div class="stack" style="gap:10px;">
+        <div style="background:var(--warn-bg);border:1px solid rgba(255,153,0,.2);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--warn-ink);line-height:1.6;">
+          <b>局限 1（视差与遮挡）：</b>高位俯拍造成视角压缩，01:42 候选点又处于车头阴影附近。投影重叠可能来自遮挡与透视，不能直接升级为物理接触事实。
+        </div>
+        <div style="background:var(--surface-2);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--ink-2);line-height:1.6;">
+          <b>局限 2（覆盖不完整）：</b>04:20–06:12 共 112 秒尚未查看。系统没有完成全片否定性排查，因此不能声称后续没有事件，也不能把当前候选描述成全片唯一事件。
+        </div>
+        <div style="background:var(--surface-2);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--ink-2);line-height:1.6;">
+          <b>局限 3（缺少独立证据）：</b>当前没有对向机位、现场定损或当事人信息。建议补充独立证据，而不是继续提高同一画面上的语言推断强度。
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 · 参数与成本对账 -->
+    <section class="sec-block" id="sec5">
+      <div class="sec-header">
+        <h2>5 · 参数与成本对账 (Cost & Parameters)</h2>
+        <span class="badge info">回答 v1 · 演示账本</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:12px;">
+        <div style="background:var(--surface-2);padding:12px;border-radius:10px;">
+          <div class="faint" style="font-size:11.5px;">场景包版本</div>
+          <div style="font-size:14px;font-weight:700;margin-top:4px;">traffic v2.1</div>
+        </div>
+        <div style="background:var(--surface-2);padding:12px;border-radius:10px;">
+          <div class="faint" style="font-size:11.5px;">调用次数（快 / 强）</div>
+          <div style="font-size:14px;font-weight:700;margin-top:4px;">4 次快 / 3 次强</div>
+        </div>
+        <div style="background:var(--surface-2);padding:12px;border-radius:10px;">
+          <div class="faint" style="font-size:11.5px;">输入 / 输出 Token</div>
+          <div style="font-size:14px;font-weight:700;margin-top:4px;">34.2K / 7.1K</div>
+        </div>
+        <div style="background:var(--surface-2);padding:12px;border-radius:10px;">
+          <div class="faint" style="font-size:11.5px;">总耗时 / 演示费用</div>
+          <div style="font-size:14px;font-weight:700;margin-top:4px;color:var(--brand);">32.4s · ¥1.28</div>
+        </div>
+      </div>
+      <div class="report-demo-note">以上耗时、Token 与费用均为原型演示数据，不是真实模型计量或财务账单。</div>
+    </section>
+
+    <!-- 6 · 人工复核与版本动作，不直接结案或推送。 -->
+    <section class="sec-block" id="sec6">
+      <div class="sec-header">
+        <h2>6 · 人工复核建议与版本动作 (Review & Revision)</h2>
+      </div>
+      <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:20px;">
+        <div id="reportDispositionText" style="font-size:14px;color:var(--ink);line-height:1.7;">
+          建议先核对关键原帧、覆盖边界与竞争解释；需要时补充对向机位，不要把机器推断直接写成处置事实。
+        </div>
+        <div class="run-actions">
+          <a class="btn primary" id="reportReviewAction" href="investigate.html?review=1">打开人工复核门</a>
+          <a class="btn danger" id="reportCorrectionAction" href="investigate.html?s=answer&correction=1">提交纠错并创建 v2</a>
+          <a class="btn soft" href="investigate.html?s=answer">回到 v1 证据与原视频</a>
+        </div>
+        <div class="report-review-record" id="reportReviewRecord" hidden>
+          <b>人工复核记录</b>
+          <div id="reportReviewText"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 报告页脚 -->
+    <div class="report-paper-footer">
+      <span>九问百目 · Panoptes 视频取证与分析原型</span>
+      <span>报告、首页与工作台读取同一演示运行记录；未连接真实外部处置系统</span>
+    </div>
+
+  </article>
+
+</div>
+
+<script src="run-store.js"></script>
+<script src="duty.js"></script>
+<script>
+Duty.boot("report");
+// 平滑滚动高亮 TOC
+document.querySelectorAll('.toc-item').forEach(link => {
+  link.addEventListener('click', (e) => {
+    document.querySelectorAll('.toc-item').forEach(l => l.classList.remove('active'));
+    link.classList.add('active');
+  });
+});
+</script>
+<script src="report.js"></script>
+</body>
+</html>

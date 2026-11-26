@@ -1,0 +1,30 @@
+# 可选反代（compose profile: tls）。
+# 默认 PANOPTES_SITE_ADDRESS=:80（本机 HTTP）；设成 example.com 时 Caddy 自动申请证书。
+{$PANOPTES_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	@media path /api/media/*
+	reverse_proxy @media api:8080 {
+		# 媒体要边读边发，不能整段缓冲（逐帧/跳时刻依赖低首字节延迟）
+		flush_interval -1
+	}
+	reverse_proxy api:8080
+
+	@https protocol https
+	header @https {
+		# 只在 HTTPS 上发送 HSTS；:80 的明文访问不应被浏览器记住。
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		# CSP 由应用按响应注入 nonce（见 platform/app.py）；这里不要覆盖，
+		# 否则内联 module 引导脚本会被 Caddy 的静态 script-src 拦掉。
+		-Server
+	}
+}

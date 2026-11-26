@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "LocalizedText": {
+      "additionalProperties": false,
+      "description": "节点描述符自己的双语文本；不依赖 packs，避免能力面反向依赖数据层。",
+      "properties": {
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "PortSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "PortSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+      "title": "Type",
+      "type": "string"
+    },
+    "version": {
+      "default": "1.0.0",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    },
+    "display_name": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "group": {
+      "minLength": 1,
+      "title": "Group",
+      "type": "string"
+    },
+    "inputs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PortSpec"
+      },
+      "title": "Inputs",
+      "type": "object"
+    },
+    "outputs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PortSpec"
+      },
+      "title": "Outputs",
+      "type": "object"
+    },
+    "params_schema": {
+      "additionalProperties": true,
+      "title": "Params Schema",
+      "type": "object"
+    },
+    "cost_tier": {
+      "default": "zero",
+      "enum": [
+        "zero",
+        "compute",
+        "token"
+      ],
+      "title": "Cost Tier",
+      "type": "string"
+    },
+    "l_tier": {
+      "default": "L0",
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3a",
+        "L4"
+      ],
+      "title": "L Tier",
+      "type": "string"
+    },
+    "deterministic": {
+      "default": true,
+      "title": "Deterministic",
+      "type": "boolean"
+    },
+    "failure_semantics": {
+      "items": {
+        "enum": [
+          "unavailable",
+          "not_found",
+          "invalid_input",
+          "timeout",
+          "budget_exceeded",
+          "parse_error",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "title": "Failure Semantics",
+      "type": "array"
+    },
+    "evidence_behavior": {
+      "default": "none",
+      "enum": [
+        "none",
+        "emits_measurement",
+        "emits_evidence",
+        "emits_claim"
+      ],
+      "title": "Evidence Behavior",
+      "type": "string"
+    },
+    "health": {
+      "default": "unknown",
+      "enum": [
+        "ready",
+        "degraded",
+        "unavailable",
+        "unknown"
+      ],
+      "title": "Health",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "display_name",
+    "group"
+  ],
+  "title": "NodeDescriptor",
+  "type": "object"
+}

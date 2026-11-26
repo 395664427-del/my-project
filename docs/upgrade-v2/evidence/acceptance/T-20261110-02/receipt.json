@@ -1,0 +1,82 @@
+{
+  "task_id": "T-20261110-02",
+  "exit_code": 0,
+  "changed_files": [
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/README.md",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/blocked-multi.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-baseline.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-final.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-integration-targeted.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/receipt.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/run-film.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/run-multi.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/run-rail.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/run-road.log",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-film.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-multi.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-rail.json",
+    "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-road.json",
+    "scripts/t20261110_02_trace.py",
+    "specs/033-agent-capability-system/contracts/dispatch-baseline.json",
+    "src/panoptes/agent/agent_runtime.py",
+    "src/panoptes/agent/assistant.py",
+    "src/panoptes/agent/composer.py",
+    "src/panoptes/agent/core.py",
+    "src/panoptes/agent/doctor.py",
+    "src/panoptes/agent/eyes_tools.py",
+    "src/panoptes/agent/loop/coverage.py",
+    "src/panoptes/agent/loop/governor.py",
+    "src/panoptes/agent/loop/runtime.py",
+    "src/panoptes/agent/memory.py",
+    "src/panoptes/agent/routing.py",
+    "src/panoptes/platform/agent_api.py",
+    "src/panoptes/platform/config.py",
+    "tests/integration/test_open_exploration_route.py",
+    "tests/support.py",
+    "tests/unit/test_agent_loop_runtime.py",
+    "tests/unit/test_dispatch_branch_growth.py",
+    "tests/unit/test_eyes_tools.py"
+  ],
+  "duration_ms": 2215000,
+  "log_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/README.md",
+  "pytest_full_output_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-final.log",
+  "pytest_summary": "2660 passed, 2 skipped in 194.27s (exit 0)",
+  "pytest_integration_output_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/pytest-integration-targeted.log",
+  "summary": "有视频默认进入同一条 Video Agent Loop；删除 handle_turn 按题型挑 deep/单轮/ReAct 的主路径；取证预算改为视频时长比例×用户档位（下限 1 次全片 motion_map + ≥3 次 scan）；每次工具调用写覆盖图，回答确定性列出未看/未细看区间；motion_map 不再被场景窗口截断；doctor 缺能力印 capability_gap。真实网关 T-road/T-rail/T-film 通过，T-multi blocked。",
+  "traces": {
+    "T-road": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-road.json",
+      "result": "passed",
+      "duration_ms": 41657.4
+    },
+    "T-rail": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-rail.json",
+      "result": "passed",
+      "duration_ms": 28352.2
+    },
+    "T-film": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-film.json",
+      "result": "passed",
+      "duration_ms": 136114.5,
+      "note": "观察级；无 ASR/对白，不编台词、不给身份"
+    },
+    "T-multi": {
+      "path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-multi.json",
+      "result": "blocked",
+      "blocked_path": "docs/upgrade-v2/evidence/acceptance/T-20261110-02/blocked-multi.json",
+      "reason": "A4 real child executor not merged; plan pending confirmation"
+    }
+  },
+  "commits": [
+    "feat(agent): 单一 Video Agent Loop 主路径与覆盖/预算 (T-20261110-02)",
+    "test(dispatch): 删除题型→引擎后重写分发基线 (T-20261110-02)",
+    "docs(evidence): T-20261110-02 阶段 0 真实轨迹（road/rail/film 通过，multi blocked）",
+    "docs(receipt): T-20261110-02 完整测试日志与收据",
+    "fix(agent): 覆盖图只承接同一条视频 (T-20261110-02)"
+  ],
+  "boundaries": [
+    "结论是观察级，不是事件定性/准确率",
+    "T-multi blocked，不勾成通过",
+    "显式异步深推理仍走 012 控制器以维持 trace@2 契约，不在默认聊天主路径"
+  ]
+}

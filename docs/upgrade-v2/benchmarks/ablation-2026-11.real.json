@@ -1,0 +1,56 @@
+{
+  "schema_version": "ablation-report/1",
+  "tool_version": "1.0",
+  "generated_at": "2026-11-10T13:30:56+00:00",
+  "mode": "real",
+  "status": "blocked",
+  "blocked_reason": "requires_model_gateway_and_real_video",
+  "gateway_calls": 0,
+  "requested": {
+    "scenarios": [
+      "fixed_vs_dynamic",
+      "memory",
+      "verifier"
+    ],
+    "repeats": 3
+  },
+  "why_zh": "真实消融需要模型网关、真实视频与真实的固定窗口/动态规划两条执行路径。本轮按纪律未发起任何模型调用，因此如实记为 blocked，不产出任何“真实”数字。",
+  "why_en": "A real ablation needs the model gateway, real videos and both execution paths. No model calls were made in this round, so the run is honestly marked blocked and no 'real' numbers are produced.",
+  "required": [
+    "model_gateway_credentials",
+    "real_video_corpus",
+    "gateway_calls_log"
+  ],
+  "how_to_run_zh": [
+    "在获准调用网关的环境里，为本脚本补一个 real 执行器（复用 loop/service.run_once 的真实 planner）。",
+    "固定同一素材与同一预算，分别跑 fixed / dynamic 两臂，各 repeats 次并记录 calls.jsonl。",
+    "把真实墙钟、token、覆盖与结论一并写回本 JSON；未跑项继续保持 blocked。"
+  ],
+  "scope": {
+    "mechanism_only": false,
+    "real_model": false,
+    "real_video": false,
+    "gateway_calls": 0,
+    "fixtures": "deterministic synthetic fixtures; real library code paths",
+    "statement_zh": "本次 --real 未执行：只证明“需要网关”，没有任何真实消融数字。",
+    "statement_en": "The --real run did not execute: it only records that the gateway is required.",
+    "not_a_conclusion": [
+      "不得把 blocked 当成消融结果",
+      "不得据此写“更快/更准/faster/more accurate”",
+      "不得填任何真实数字"
+    ]
+  },
+  "claim_gate": {
+    "policy": "SC-017：在给出消融曲线前，发布文案与发布说明不得出现“更快/更准/faster/more accurate”主张。",
+    "reference_required": "docs/upgrade-v2/benchmarks/ablation-2026-11.json",
+    "this_report_supports": [
+      "机制级差异（synthetic fixture）",
+      "可复现的两条代码路径对照（locate / timeline / verifier）"
+    ],
+    "this_report_does_not_support": [
+      "真实视频上的提速或提准",
+      "对客发布用语",
+      "任何召回率、准确率或端到端成本结论"
+    ]
+  }
+}

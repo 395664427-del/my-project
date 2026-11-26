@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+page.on('console', m => { const t=m.text(); if(t.includes('scene')||t.includes('paris')||t.includes('agent')||t.includes('error')||t.includes('失败')) console.log('C',t.slice(0,260)); });
+page.on('pageerror', e => console.log('E',e.message.slice(0,260)));
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0', { waitUntil:'load', timeout:30000 });
+await page.waitForTimeout(9000);
+const s=await page.evaluate(()=>{const P=window.__PARIS__;return {state:P?.getState?.(), stats:P?.runtime?.scene?.getStats?.(), msgCount:document.querySelectorAll('.msg').length};});
+console.log(JSON.stringify(s,null,1));
+await browser.close();

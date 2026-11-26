@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1600px;height:700px;background:#F7F5F1;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+.canvas{position:relative;width:1600px;height:700px;background:#F7F5F1}
+svg.edges{position:absolute;inset:0;width:1600px;height:700px;pointer-events:none}
+.node{position:absolute;background:#FFFFFF;border:1px solid #D9DEE7;border-radius:10px;padding:12px 14px;box-shadow:0 6px 18px rgba(16,24,40,.05);cursor:pointer;transition:.15s}
+.node:hover{border-color:#B8C0CD;transform:translateY(-1px)}
+.node[data-tone="accent"]{border-top:3px solid #B5451F}
+.node[data-tone="teal"]{border-top:3px solid #1F4E5F}
+.node[data-tone="soft"]{background:#F4EFE6;border-color:#E2DCD2}
+.node .label{font-size:16px;font-weight:700;color:#1D2430;line-height:1.25;margin:0}
+.node .sub{font-size:11.5px;color:#5F6877;line-height:1.4;margin:5px 0 0}
+.node .tag{position:absolute;right:10px;top:10px;font-size:9px;color:#B5451F;font-weight:700;letter-spacing:.6px}
+.repair{position:absolute;left:20px;top:20px;background:#2a1418;color:#ffd7de;border:1px solid #7a3340;border-radius:8px;padding:10px 14px;font-size:13px;display:none;z-index:9}
+.hint{position:absolute;right:14px;bottom:10px;color:#9B958A;font-size:10px}
+</style></head><body><div class="canvas" id="canvas">
+<div class="repair" id="repair"></div>
+<svg class="edges" id="edges"></svg>
+<div id="nodes"></div>
+</div>
+<script>
+const IR = {"nodes": [{"id": "video", "label": "视频源", "sub": "多路视频 / 时间戳", "x": 30, "y": 220, "w": 270, "h": 120, "tone": "accent", "tag": "VIDEO"}, {"id": "o1", "label": "全局扫描", "sub": "低代价 / 候选", "x": 340, "y": 150, "w": 260, "h": 90, "tone": "teal", "tag": "OBSERVE"}, {"id": "o2", "label": "定向观察", "sub": "缩放 / 裁切 / 逐帧", "x": 340, "y": 280, "w": 260, "h": 90, "tone": "teal", "tag": ""}, {"id": "o3", "label": "算子调用", "sub": "检测 / 测量 / OCR / 姿态", "x": 340, "y": 410, "w": 260, "h": 90, "tone": "teal", "tag": ""}, {"id": "c1", "label": "策略", "sub": "看哪里 / 多细", "x": 650, "y": 150, "w": 260, "h": 90, "tone": "accent", "tag": "CONTROL"}, {"id": "c2", "label": "预算", "sub": "算子 / 帧 / 墙钟", "x": 650, "y": 280, "w": 260, "h": 90, "tone": "accent", "tag": ""}, {"id": "c3", "label": "终止", "sub": "证据充分 / 信息价值", "x": 650, "y": 410, "w": 260, "h": 90, "tone": "accent", "tag": ""}, {"id": "e1", "label": "证据", "sub": "窗口 / 测量 / 原话 / 覆盖", "x": 960, "y": 150, "w": 260, "h": 90, "tone": "teal", "tag": "EVIDENCE"}, {"id": "e2", "label": "记忆", "sub": "工作 / 情景 / 语义", "x": 960, "y": 280, "w": 260, "h": 90, "tone": "teal", "tag": ""}, {"id": "e3", "label": "知识 / 规范", "sub": "案例 / 条款 / 引用", "x": 960, "y": 410, "w": 260, "h": 90, "tone": "teal", "tag": ""}, {"id": "d1", "label": "报告 / 建议", "sub": "结论 / 依据 / 不确定性", "x": 1270, "y": 150, "w": 270, "h": 90, "tone": "accent", "tag": "DECIDE"}, {"id": "d2", "label": "应急动作", "sub": "分级授权", "x": 1270, "y": 280, "w": 270, "h": 90, "tone": "accent", "tag": ""}, {"id": "d3", "label": "人工 / 审计", "sub": "确认 / 责任 / 记录", "x": 1270, "y": 410, "w": 270, "h": 90, "tone": "accent", "tag": ""}], "edges": [{"from": "video", "to": "o1"}, {"from": "video", "to": "o2"}, {"from": "video", "to": "o3"}, {"from": "o1", "to": "c1"}, {"from": "o2", "to": "c2"}, {"from": "o3", "to": "c3"}, {"from": "c1", "to": "e1"}, {"from": "c2", "to": "e2"}, {"from": "c3", "to": "e3"}, {"from": "e1", "to": "d1"}, {"from": "e2", "to": "d2"}, {"from": "e3", "to": "d3"}, {"from": "d3", "to": "video", "dashed": true, "d": "M 1270 500 C 1280 650, 30 650, 30 340", "label": "反馈 / 审计", "lx": 650, "ly": 640}]};
+const byId = new Map(IR.nodes.map(n=>[n.id,n]));
+const problems=[];
+for(const n of IR.nodes){ if(!n.id||!n.label||!/[\u4e00-\u9fa5]/.test(n.label)) problems.push('LABEL '+n.id); }
+for(const e of IR.edges){ if(!byId.has(e.from)||!byId.has(e.to)) problems.push('EDGE '+e.from+'->'+e.to); }
+if(problems.length){const r=document.getElementById('repair');r.style.display='block';r.textContent='IR 校验失败：'+problems.join('；');}
+const NS='http://www.w3.org/2000/svg';
+const svg=document.getElementById('edges');
+const defs=document.createElementNS(NS,'defs');
+defs.innerHTML='<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#98A2B3"/></marker><marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1F4E5F"/></marker>';
+svg.appendChild(defs);
+function center(n,side){ if(side==='l')return[n.x,n.y+n.h/2]; if(side==='r')return[n.x+n.w,n.y+n.h/2]; if(side==='t')return[n.x+n.w/2,n.y]; return[n.x+n.w/2,n.y+n.h]; }
+for(const e of IR.edges){
+ const a=byId.get(e.from), b=byId.get(e.to); if(!a||!b) continue;
+ let d=e.d;
+ if(!d){
+  const [ax,ay]=center(a); const [bx,by]=center(b);
+  if(Math.abs(bx-ax)>Math.abs(by-ay)){
+   const sx=a.x<b.x?a.x+a.w:a.x, sy=a.y+a.h/2;
+   const tx=a.x<b.x?b.x:b.x+b.w, ty=b.y+b.h/2;
+   const mx=(sx+tx)/2; d=`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`;
+  } else {
+   const sx=a.x+a.w/2, sy=a.y<b.y?a.y+a.h:a.y;
+   const tx=b.x+b.w/2, ty=a.y<b.y?b.y:b.y+b.h;
+   const my=(sy+ty)/2; d=`M ${sx} ${sy} C ${sx} ${my}, ${tx} ${my}, ${tx} ${ty}`;
+  }
+ }
+ const p=document.createElementNS(NS,'path'); p.setAttribute('d',d); p.setAttribute('fill','none');
+ const col=e.dashed?'#1F4E5F':'#98A2B3'; p.setAttribute('stroke',col); p.setAttribute('stroke-width',e.dashed?'1.4':'1.6');
+ if(e.dashed)p.setAttribute('stroke-dasharray','6 6');
+ p.setAttribute('marker-end',e.dashed?'url(#arrowTeal)':'url(#arrow)'); svg.appendChild(p);
+ if(e.label){ const t=document.createElementNS(NS,'text'); t.setAttribute('x',e.lx||0); t.setAttribute('y',e.ly||0); t.setAttribute('fill','#5F6877'); t.setAttribute('font-size','11'); t.setAttribute('text-anchor','middle'); t.textContent=e.label; svg.appendChild(t); }
+}
+for(const n of IR.nodes){
+ const d=document.createElement('div'); d.className='node'; d.dataset.id=n.id; d.dataset.tone=n.tone||'';
+ d.style.left=n.x+'px'; d.style.top=n.y+'px'; d.style.width=n.w+'px'; d.style.height=n.h+'px';
+ d.innerHTML=`${n.tag?`<span class="tag">${n.tag}</span>`:''}<p class="label">${n.label}</p><p class="sub">${n.sub||''}</p>`;
+ d.onclick=()=>document.querySelectorAll('.node').forEach(x=>x.style.outline=x===d?'2px solid #B5451F':'none');
+ document.getElementById('nodes').appendChild(d);
+}
+</script></body></html>

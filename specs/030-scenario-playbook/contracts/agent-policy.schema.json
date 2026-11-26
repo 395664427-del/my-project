@@ -1,0 +1,531 @@
+{
+  "$defs": {
+    "AnswerPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage_required": {
+          "const": true,
+          "default": true,
+          "title": "Coverage Required",
+          "type": "boolean"
+        },
+        "list_unwatched": {
+          "const": true,
+          "default": true,
+          "title": "List Unwatched",
+          "type": "boolean"
+        },
+        "cite_evidence": {
+          "const": true,
+          "default": true,
+          "title": "Cite Evidence",
+          "type": "boolean"
+        },
+        "no_full_video_claim": {
+          "const": true,
+          "default": true,
+          "title": "No Full Video Claim",
+          "type": "boolean"
+        },
+        "max_claims": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Claims"
+        },
+        "language": {
+          "default": "auto",
+          "enum": [
+            "zh",
+            "en",
+            "auto"
+          ],
+          "title": "Language",
+          "type": "string"
+        }
+      },
+      "title": "AnswerPolicy",
+      "type": "object"
+    },
+    "Budgets": {
+      "additionalProperties": false,
+      "properties": {
+        "max_calls": {
+          "maximum": 24,
+          "minimum": 1,
+          "title": "Max Calls",
+          "type": "integer"
+        },
+        "max_frames": {
+          "maximum": 240,
+          "minimum": 1,
+          "title": "Max Frames",
+          "type": "integer"
+        },
+        "max_wall_s": {
+          "maximum": 3600.0,
+          "minimum": 5.0,
+          "title": "Max Wall S",
+          "type": "number"
+        },
+        "max_cost_usd": {
+          "maximum": 20.0,
+          "minimum": 0.0,
+          "title": "Max Cost Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_calls",
+        "max_frames",
+        "max_wall_s",
+        "max_cost_usd"
+      ],
+      "title": "Budgets",
+      "type": "object"
+    },
+    "ContextPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "frames": {
+          "default": 12,
+          "maximum": 64,
+          "minimum": 0,
+          "title": "Frames",
+          "type": "integer"
+        },
+        "metadata": {
+          "default": true,
+          "title": "Metadata",
+          "type": "boolean"
+        },
+        "memory": {
+          "default": false,
+          "title": "Memory",
+          "type": "boolean"
+        },
+        "retrieval_top_k": {
+          "default": 0,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Retrieval Top K",
+          "type": "integer"
+        }
+      },
+      "title": "ContextPolicy",
+      "type": "object"
+    },
+    "Deviations": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "items": {
+            "enum": [
+              "window",
+              "tool",
+              "order"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Allowed",
+          "type": "array"
+        },
+        "require_event": {
+          "const": true,
+          "default": true,
+          "title": "Require Event",
+          "type": "boolean"
+        },
+        "reject_new_nodes": {
+          "const": true,
+          "default": true,
+          "title": "Reject New Nodes",
+          "type": "boolean"
+        },
+        "reject_new_tools": {
+          "const": true,
+          "default": true,
+          "title": "Reject New Tools",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowed"
+      ],
+      "title": "Deviations",
+      "type": "object"
+    },
+    "Forbidden": {
+      "additionalProperties": false,
+      "properties": {
+        "new_nodes": {
+          "const": true,
+          "default": true,
+          "title": "New Nodes",
+          "type": "boolean"
+        },
+        "new_tools": {
+          "const": true,
+          "default": true,
+          "title": "New Tools",
+          "type": "boolean"
+        },
+        "code_exec": {
+          "const": true,
+          "default": true,
+          "title": "Code Exec",
+          "type": "boolean"
+        },
+        "http": {
+          "const": true,
+          "default": true,
+          "title": "Http",
+          "type": "boolean"
+        },
+        "file_write": {
+          "const": true,
+          "default": true,
+          "title": "File Write",
+          "type": "boolean"
+        }
+      },
+      "title": "Forbidden",
+      "type": "object"
+    },
+    "LocalizedText": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "ModelSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "tier_allowlist": {
+          "items": {
+            "enum": [
+              "none",
+              "fast",
+              "strong"
+            ],
+            "type": "string"
+          },
+          "title": "Tier Allowlist",
+          "type": "array"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextPolicy"
+        }
+      },
+      "title": "ModelSettings",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "default": "",
+          "title": "Author",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "gt_ref": {
+          "default": "",
+          "title": "Gt Ref",
+          "type": "string"
+        },
+        "known_limits": {
+          "items": {
+            "$ref": "#/$defs/LocalizedText"
+          },
+          "title": "Known Limits",
+          "type": "array"
+        }
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "Replan": {
+      "additionalProperties": false,
+      "properties": {
+        "max_rounds": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Max Rounds",
+          "type": "integer"
+        },
+        "triggers": {
+          "items": {
+            "enum": [
+              "insufficient_coverage",
+              "conflict",
+              "tool_failure",
+              "budget",
+              "new_evidence"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Triggers",
+          "type": "array"
+        },
+        "require_event": {
+          "const": true,
+          "default": true,
+          "title": "Require Event",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "max_rounds",
+        "triggers"
+      ],
+      "title": "Replan",
+      "type": "object"
+    },
+    "ToolGrant": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "max_calls": {
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Max Calls",
+          "type": "integer"
+        },
+        "max_frames": {
+          "default": 12,
+          "maximum": 24,
+          "minimum": 1,
+          "title": "Max Frames",
+          "type": "integer"
+        },
+        "window_max_s": {
+          "default": 30.0,
+          "maximum": 120.0,
+          "minimum": 1.0,
+          "title": "Window Max S",
+          "type": "number"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "when": {
+          "default": "",
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "max_calls"
+      ],
+      "title": "ToolGrant",
+      "type": "object"
+    },
+    "Windows": {
+      "additionalProperties": false,
+      "properties": {
+        "min_s": {
+          "maximum": 30.0,
+          "minimum": 0.5,
+          "title": "Min S",
+          "type": "number"
+        },
+        "default_s": {
+          "maximum": 60.0,
+          "minimum": 1.0,
+          "title": "Default S",
+          "type": "number"
+        },
+        "max_s": {
+          "maximum": 120.0,
+          "minimum": 1.0,
+          "title": "Max S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min_s",
+        "default_s",
+        "max_s"
+      ],
+      "title": "Windows",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "一份 Playbook 的 agent 面策略。",
+  "properties": {
+    "schema_version": {
+      "const": "agent-policy@1",
+      "default": "agent-policy@1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "policy_id": {
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "title": "Policy Id",
+      "type": "string"
+    },
+    "display_name": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "claim_ceiling": {
+      "default": "suspected",
+      "enum": [
+        "suspected",
+        "observation"
+      ],
+      "title": "Claim Ceiling",
+      "type": "string"
+    },
+    "scenes": {
+      "items": {
+        "enum": [
+          "road_traffic",
+          "rail_transit",
+          "indoor",
+          "other",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolGrant"
+      },
+      "minItems": 1,
+      "title": "Tools",
+      "type": "array"
+    },
+    "windows": {
+      "$ref": "#/$defs/Windows"
+    },
+    "budgets": {
+      "$ref": "#/$defs/Budgets"
+    },
+    "replan": {
+      "$ref": "#/$defs/Replan"
+    },
+    "deviations": {
+      "$ref": "#/$defs/Deviations"
+    },
+    "answer": {
+      "$ref": "#/$defs/AnswerPolicy"
+    },
+    "forbidden": {
+      "$ref": "#/$defs/Forbidden"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "provenance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Provenance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "policy_id",
+    "display_name",
+    "scenes",
+    "tools",
+    "windows",
+    "budgets",
+    "replan",
+    "deviations"
+  ],
+  "title": "PlaybookAgentPolicy",
+  "type": "object"
+}

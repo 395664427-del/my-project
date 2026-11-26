@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/045/wing-a-primitives.schema.json",
+  "title": "045 Wing A Open Visual Perception Primitives",
+  "description": "Strict read-only perception primitive contracts for refer_window, reid_compare, interact_attribute, and segment_mask. No semantic verdicts and no closed-class substitution.",
+  "$defs": {
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "CapabilityGap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "zh", "en"],
+      "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "kind", "sha256"],
+      "properties": {
+        "artifact_id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[A-Fa-f0-9]{64}$"}
+      }
+    },
+    "Window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_start", "t_end", "timebase_id", "timebase_version"],
+      "properties": {
+        "t_start": {"type": "number", "minimum": 0},
+        "t_end": {"type": "number", "exclusiveMinimum": 0},
+        "timebase_id": {"type": "string", "minLength": 1},
+        "timebase_version": {"type": "string", "minLength": 1}
+      }
+    },
+    "ReferringCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "t_s", "source_frame_ref", "bbox_pixel_xywh", "bbox_norm_xyxy", "confidence", "matched_phrase"],
+      "properties": {
+        "candidate_id": {"type": "string", "pattern": "^refc_[A-Za-z0-9_-]+$"},
+        "t_s": {"type": "number", "minimum": 0},
+        "source_frame_ref": {"type": "object"},
+        "bbox_pixel_xywh": {
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "bbox_norm_xyxy": {
+          "type": "array",
+          "items": {"type": "number", "minimum": 0, "maximum": 1},
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "calibrated": {"type": "boolean", "default": false},
+        "matched_phrase": {"type": "string", "minLength": 1}
+      }
+    },
+    "ReferringTargetResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability_id", "query_mode", "status", "open_referring_resolved", "candidates"],
+      "properties": {
+        "capability_id": {"type": "string", "enum": ["refer_window", "refer_object"]},
+        "query_mode": {"type": "string", "enum": ["text_phrase", "reference_crop"]},
+        "text_query": {"type": ["string", "null"]},
+        "reference_crop": {"type": ["object", "null"]},
+        "provider_identity": {
+          "type": ["object", "null"],
+          "properties": {
+            "provider_id": {"type": "string"},
+            "model_name": {"type": "string"},
+            "weight_version": {"type": "string"},
+            "artifact_sha256": {"type": "string"},
+            "open_vocabulary": {"type": "boolean", "const": true}
+          }
+        },
+        "status": {"type": "string", "enum": ["matched", "no_confident_match", "capability_gap"]},
+        "open_referring_resolved": {"type": "boolean"},
+        "capability_gap": {"anyOf": [{"$ref": "#/$defs/CapabilityGap"}, {"type": "null"}]},
+        "candidates": {"type": "array", "items": {"$ref": "#/$defs/ReferringCandidate"}}
+      }
+    },
+    "ReIDCandidatePair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pair_id", "probe", "gallery", "cosine_similarity", "temporal_reachability", "candidate_state", "competing_pair_ids"],
+      "properties": {
+        "pair_id": {"type": "string", "pattern": "^reidp_[A-Za-z0-9_-]+$"},
+        "probe": {"type": "object"},
+        "gallery": {"type": "object"},
+        "cosine_similarity": {"type": "number", "minimum": -1, "maximum": 1},
+        "temporal_reachability": {"type": "object"},
+        "candidate_state": {"type": "string", "enum": ["candidate", "ambiguous", "rejected"]},
+        "competing_pair_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "AppearanceReIDResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability_id", "candidate_only", "identity_claim", "status", "pairs", "skipped_items"],
+      "properties": {
+        "capability_id": {"type": "string", "enum": ["reid_extract", "reid_compare"]},
+        "candidate_only": {"type": "boolean", "const": true},
+        "identity_claim": {"type": "boolean", "const": false},
+        "feature_space": {"type": ["object", "null"]},
+        "min_similarity_threshold": {"type": "number", "minimum": -1, "maximum": 1},
+        "disambiguation_margin": {"type": "number", "minimum": 0},
+        "status": {"type": "string", "enum": ["ok", "capability_gap"]},
+        "capability_gap": {"anyOf": [{"$ref": "#/$defs/CapabilityGap"}, {"type": "null"}]},
+        "pairs": {"type": "array", "items": {"$ref": "#/$defs/ReIDCandidatePair"}},
+        "skipped_items": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "InteractionCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["interaction_id", "relation_state", "actor_candidate_ids", "competing_actor_ids", "window", "support_frames", "confidence"],
+      "properties": {
+        "interaction_id": {"type": "string", "pattern": "^intc_[A-Za-z0-9_-]+$"},
+        "relation_state": {"type": "string", "enum": ["carrying", "handover", "picking_up", "putting_down", "co_moving", "undeterminable"]},
+        "direction": {"type": ["string", "null"], "enum": ["acquired", "released", "transferred", "unknown", null]},
+        "actor_candidate_ids": {"type": "array", "items": {"type": "string"}},
+        "competing_actor_ids": {"type": "array", "items": {"type": "string"}},
+        "window": {"$ref": "#/$defs/Window"},
+        "support_frames": {"type": "array", "items": {"type": "object"}},
+        "confidence": {"type": "object"}
+      }
+    },
+    "InteractionAttributionResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability_id", "object_ref", "status", "candidates"],
+      "properties": {
+        "capability_id": {"type": "string", "const": "interact_attribute"},
+        "object_ref": {"type": "object"},
+        "candidate_actor_ids": {"type": "array", "items": {"type": "string"}},
+        "status": {"type": "string", "enum": ["attributed_candidate", "direction_only_no_actor", "association_undeterminable", "capability_gap"]},
+        "capability_gap": {"anyOf": [{"$ref": "#/$defs/CapabilityGap"}, {"type": "null"}]},
+        "candidates": {"type": "array", "items": {"$ref": "#/$defs/InteractionCandidate"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "direction_only_no_actor"}}},
+          "then": {
+            "properties": {
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "properties": {
+                    "actor_candidate_ids": {"type": "array", "maxItems": 0}
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "InstanceMaskResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability_id", "backend", "frames", "degenerate_ratio", "validity", "limitations"],
+      "properties": {
+        "capability_id": {"type": "string", "const": "segment_mask"},
+        "backend": {"type": "string", "minLength": 1},
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["t_s", "source_frame_ref", "target_id", "mask_artifact_ref", "area_ratio", "degenerate"],
+            "properties": {
+              "t_s": {"type": "number", "minimum": 0},
+              "source_frame_ref": {"type": "object"},
+              "target_id": {"type": "string"},
+              "prompt": {"type": "object"},
+              "mask_artifact_ref": {"$ref": "#/$defs/ArtifactRef"},
+              "polygon_norm": {"type": ["array", "null"]},
+              "area_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+              "degenerate": {"type": "boolean"}
+            }
+          }
+        },
+        "degenerate_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "validity": {"type": "string", "enum": ["valid", "invalid", "unknown"]},
+        "invalid_reason_code": {"type": ["string", "null"]},
+        "limitations": {"type": "array", "items": {"$ref": "#/$defs/LocalizedText"}, "minItems": 1}
+      }
+    }
+  }
+}

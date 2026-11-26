@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/043/provider-manifest.schema.json",
+  "title": "CapabilityProviderManifest",
+  "description": "Real algorithm provider manifest. Knowledge-only packs cannot use this manifest to claim a new algorithm. No credentials or quality claims are embedded.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "provider_id", "capability_id", "version", "status", "capability", "implementation", "input_schema", "output_schema", "argument_policy", "tool_card", "cost_model", "coverage_semantics", "validity_semantics", "invocation", "security", "quality_gate", "isolation", "registration", "dependencies", "created_at", "updated_at"],
+  "properties": {
+    "schema_version": {"enum": ["1.0.0", "1.1.0"]},
+    "provider_id": {"type": "string", "pattern": "^prv_[A-Za-z0-9_-]+$"},
+    "capability_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,127}$"},
+    "version": {"type": "string", "minLength": 1},
+    "status": {"enum": ["draft", "disabled", "evaluation_only", "active", "withdrawn"], "description": "draft/disabled → evaluation_only after security gates with quality pending; evaluation_only → active only after independent quality gates; active/disabled/evaluation_only → withdrawn."},
+    "capability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "layer", "name", "description", "not_capable"],
+      "properties": {
+        "kind": {"enum": ["detection", "segmentation", "tracking", "measurement", "referring_expression", "interaction_measurement", "visual_quality", "reid", "asr", "ocr", "model", "media", "retrieval", "other"]},
+        "layer": {"enum": ["free_signal", "measurement", "semantics", "platform"]},
+        "name": {"$ref": "#/$defs/LocalizedText"},
+        "description": {"$ref": "#/$defs/LocalizedText"},
+        "not_capable": {"$ref": "#/$defs/LocalizedText"}
+      }
+    },
+    "claim_support": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["presence_only", "contact_or_relation", "measurement_only", "continuous_process", "outcome_observation", "outcome_achievement"],
+      "properties": {
+        "presence_only": {"enum": ["supported", "unsupported", "unknown"]},
+        "contact_or_relation": {"enum": ["supported", "unsupported", "unknown"]},
+        "measurement_only": {"enum": ["supported", "unsupported", "unknown"]},
+        "continuous_process": {"enum": ["supported", "unsupported", "unknown"]},
+        "outcome_observation": {"enum": ["supported", "unsupported", "unknown"]},
+        "outcome_achievement": {"enum": ["supported", "unsupported", "unknown"]}
+      },
+      "description": "Declares claim levels independently. Presence/contact/measurement never imply continuous process or outcome achievement."
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "artifact_ref", "digest", "entrypoint", "runtime", "declarative_only"],
+      "properties": {
+        "kind": {"enum": ["builtin", "signed_sidecar", "sandbox_subprocess"]},
+        "artifact_ref": {"type": "string", "minLength": 1},
+        "digest": {"type": "string", "minLength": 8},
+        "entrypoint": {"type": "string", "minLength": 1},
+        "runtime": {"type": "string", "minLength": 1},
+        "declarative_only": {"const": false}
+      }
+    },
+    "input_schema": {"$ref": "#/$defs/JSONSchema"},
+    "output_schema": {"$ref": "#/$defs/JSONSchema"},
+    "argument_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["empty_object_rule", "typed_schema_is_authoritative", "secrets_forbidden"],
+      "properties": {
+        "empty_object_rule": {"const": "allowed_only_when_input_schema_has_no_required_inputs"},
+        "typed_schema_is_authoritative": {"const": true},
+        "secrets_forbidden": {"const": true}
+      }
+    },
+    "tool_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "layer", "input_schema_ref", "output_schema_ref", "cost", "permission", "coverage", "failure", "evidence", "not_capable", "i18n"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{2,63}$"},
+        "layer": {"enum": ["free_signal", "measurement", "semantics", "platform"]},
+        "input_schema_ref": {"const": "#/input_schema"},
+        "output_schema_ref": {"const": "#/output_schema"},
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tokens", "wall_s", "frames", "small_model"],
+          "properties": {
+            "tokens": {"type": ["number", "null"], "minimum": 0},
+            "wall_s": {"type": ["number", "null"], "minimum": 0},
+            "frames": {"type": ["integer", "null"], "minimum": 0},
+            "small_model": {"type": "boolean"}
+          }
+        },
+        "permission": {"enum": ["read", "spend", "write"]},
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lane", "density_fps"],
+          "properties": {
+            "lane": {"enum": ["inspected", "measured", "sampled", "indexed", "none"]},
+            "density_fps": {"type": ["number", "null"], "minimum": 0}
+          }
+        },
+        "failure": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "fallback"],
+          "properties": {
+            "code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+            "fallback": {"$ref": "#/$defs/LocalizedText"}
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shape"],
+          "properties": {
+            "shape": {"enum": ["frames", "measurement", "instances", "text", "report", "annotation", "timeline", "none"]}
+          }
+        },
+        "not_capable": {"$ref": "#/$defs/LocalizedText"},
+        "i18n": {"$ref": "#/$defs/LocalizedText"}
+      }
+    },
+    "cost_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimate_method", "usage_dimensions", "unknown_policy", "direct_and_indirect_model_calls_required", "local_compute_required"],
+      "properties": {
+        "estimate_method": {"type": "string", "minLength": 1},
+        "usage_dimensions": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["model_calls", "input_tokens", "output_tokens", "cpu_s", "wall_s", "decoded_frames", "storage_bytes", "media_decode_s"]}},
+        "unknown_policy": {"const": "null_not_zero"},
+        "direct_and_indirect_model_calls_required": {"const": true},
+        "local_compute_required": {"const": true}
+      }
+    },
+    "coverage_semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partition", "failure_partition", "modalities", "roi_policy", "actual_timestamps_required", "max_gap_required", "question_scoped_required", "semantic_status_required", "measurement_validity_required"],
+      "properties": {
+        "partition": {"enum": ["inspected", "measured", "sampled", "indexed", "none"]},
+        "failure_partition": {"const": "failed"},
+        "modalities": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["visual", "audio", "ocr", "asr", "metadata"]}},
+        "roi_policy": {"enum": ["required", "optional", "not_applicable"]},
+        "actual_timestamps_required": {"const": true},
+        "max_gap_required": {"const": true},
+        "question_scoped_required": {"const": true},
+        "semantic_status_required": {"const": true},
+        "measurement_validity_required": {"const": true},
+        "source_frame_refs_required": {"type": "boolean"},
+        "seek_measurement_required": {"type": "boolean"},
+        "actual_model_input_manifest_required": {"type": "boolean"}
+      }
+    },
+    "validity_semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measurement_validity_values", "invalid_reason_codes", "control_policy_ref", "not_applicable_reason_required"],
+      "properties": {
+        "measurement_validity_values": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["valid", "invalid", "not_applicable", "unknown"]}},
+        "invalid_reason_codes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"}},
+        "control_policy_ref": {"type": ["string", "null"]},
+        "not_applicable_reason_required": {"const": true}
+      }
+    },
+    "invocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeout_s", "idempotency_required", "cancellation", "health"],
+      "properties": {
+        "timeout_s": {"type": "number", "exclusiveMinimum": 0},
+        "idempotency_required": {"const": true},
+        "cancellation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supported", "grace_s", "late_result_policy"],
+          "properties": {
+            "supported": {"type": "boolean"},
+            "grace_s": {"type": "number", "minimum": 0},
+            "late_result_policy": {"const": "record_rejected_without_state_merge"}
+          }
+        },
+        "health": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check_method", "interval_s", "timeout_s", "status", "last_checked_at", "reason_code"],
+          "properties": {
+            "check_method": {"type": "string", "minLength": 1},
+            "interval_s": {"type": "number", "exclusiveMinimum": 0},
+            "timeout_s": {"type": "number", "exclusiveMinimum": 0},
+            "status": {"enum": ["unknown", "ready", "degraded", "unavailable"]},
+            "last_checked_at": {"type": ["string", "null"], "format": "date-time"},
+            "reason_code": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]{1,63}$"}
+          }
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["license", "signature", "sandbox", "permissions", "credentials_policy", "supply_chain_review_ref", "withdrawal_review_ref"],
+      "properties": {
+        "license": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["spdx_id", "status", "review_ref"],
+          "properties": {
+            "spdx_id": {"type": "string", "minLength": 1},
+            "status": {"enum": ["pending", "approved", "rejected"]},
+            "review_ref": {"type": "string", "minLength": 1}
+          }
+        },
+        "signature": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "signed_digest", "status", "review_ref"],
+          "properties": {
+            "algorithm": {"type": "string", "minLength": 1},
+            "signed_digest": {"type": "string", "minLength": 8},
+            "status": {"enum": ["pending", "verified", "failed"]},
+            "review_ref": {"type": "string", "minLength": 1}
+          },
+          "description": "Verification metadata only; keys and secrets are never stored in this manifest."
+        },
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["profile", "filesystem_policy", "network_policy", "resource_limits"],
+          "properties": {
+            "profile": {"type": "string", "minLength": 1},
+            "filesystem_policy": {"enum": ["read_refs_only", "scratch_only", "none"]},
+            "network_policy": {"enum": ["disabled", "restricted_allowlist"]},
+            "resource_limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["cpu_s", "wall_s", "memory_bytes", "storage_bytes"],
+              "properties": {
+                "cpu_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                "wall_s": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                "memory_bytes": {"type": ["integer", "null"], "exclusiveMinimum": 0},
+                "storage_bytes": {"type": ["integer", "null"], "exclusiveMinimum": 0}
+              }
+            }
+          }
+        },
+        "permissions": {"type": "array", "uniqueItems": true, "items": {"enum": ["read_media", "read_index", "spend_model", "write_artifact", "external_side_effect"]}},
+        "credentials_policy": {"const": "runtime_injection_only_no_manifest_credentials"},
+        "supply_chain_review_ref": {"type": "string", "minLength": 1},
+        "withdrawal_review_ref": {"type": "string", "minLength": 1}
+      }
+    },
+    "quality_gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "independent_dataset_ref", "baseline_refs", "human_review_ref", "bilingual_review_ref", "rollback_plan_ref", "evidence_refs"],
+      "properties": {
+        "status": {"enum": ["pending", "passed", "failed"]},
+        "independent_dataset_ref": {"type": ["string", "null"]},
+        "baseline_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "human_review_ref": {"type": ["string", "null"]},
+        "bilingual_review_ref": {"type": ["string", "null"]},
+        "rollback_plan_ref": {"type": "string", "minLength": 1},
+        "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "isolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configuration_scope", "content_scope", "unauthorized_and_missing_share_404"],
+      "properties": {
+        "configuration_scope": {"const": "tenant"},
+        "content_scope": {"const": "tenant_user"},
+        "unauthorized_and_missing_share_404": {"const": true}
+      }
+    },
+    "registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["extension_registration_ref", "pack_installation_ref", "capability_catalog_ref"],
+      "properties": {
+        "extension_registration_ref": {"type": "string", "minLength": 1},
+        "pack_installation_ref": {"type": ["string", "null"]},
+        "capability_catalog_ref": {"type": "string", "minLength": 1}
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version", "license_spdx", "artifact_ref", "digest"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "version": {"type": "string", "minLength": 1},
+          "license_spdx": {"type": "string", "minLength": 1},
+          "artifact_ref": {"type": "string", "minLength": 1},
+          "digest": {"type": "string", "minLength": 8}
+        }
+      }
+    },
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"schema_version": {"const": "1.1.0"}}},
+      "then": {
+        "required": ["claim_support"],
+        "properties": {
+          "coverage_semantics": {
+            "required": ["source_frame_refs_required", "seek_measurement_required", "actual_model_input_manifest_required"]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"coverage_semantics": {"properties": {"modalities": {"contains": {"const": "visual"}}}}}},
+      "then": {"properties": {"coverage_semantics": {"properties": {"source_frame_refs_required": {"const": true}, "actual_model_input_manifest_required": {"const": true}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "evaluation_only"}}},
+      "then": {
+        "properties": {
+          "schema_version": {"const": "1.1.0"},
+          "security": {"properties": {"license": {"properties": {"status": {"const": "approved"}}}, "signature": {"properties": {"status": {"const": "verified"}}}}},
+          "quality_gate": {"properties": {"status": {"const": "pending"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"const": "active"}}},
+      "then": {
+        "properties": {
+          "schema_version": {"const": "1.1.0"},
+          "security": {"properties": {"license": {"properties": {"status": {"const": "approved"}}}, "signature": {"properties": {"status": {"const": "verified"}}}}},
+          "quality_gate": {"properties": {"status": {"const": "passed"}, "independent_dataset_ref": {"type": "string"}, "baseline_refs": {"minItems": 1}, "human_review_ref": {"type": "string"}, "bilingual_review_ref": {"type": "string"}, "evidence_refs": {"minItems": 1}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"const": "withdrawn"}}},
+      "then": {"properties": {"quality_gate": {"properties": {"rollback_plan_ref": {"type": "string"}}}}}
+    },
+    {
+      "if": {"properties": {"security": {"properties": {"permissions": {"contains": {"const": "external_side_effect"}}}}}},
+      "then": {"properties": {"tool_card": {"properties": {"permission": {"const": "write"}}}}}
+    }
+  ],
+  "$defs": {
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "JSONSchema": {
+      "type": "object",
+      "required": ["$schema", "type"],
+      "properties": {
+        "$schema": {"const": "https://json-schema.org/draft/2020-12/schema"},
+        "type": {"type": ["string", "array"]}
+      },
+      "additionalProperties": true,
+      "description": "Provider-owned typed schema. Its required inputs determine whether {} is a legal invocation."
+    }
+  }
+}

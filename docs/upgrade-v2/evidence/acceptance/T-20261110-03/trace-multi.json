@@ -1,0 +1,1349 @@
+{
+  "task_id": "T-20261110-03",
+  "case": "multi",
+  "expect": "T-multi：A4 真实 for-each 子执行器；两段都有工具轨迹/未看区间；联合时间线 + 外观相似候选 + 需人审，不给身份",
+  "video_ids": [
+    "v_e1e5e5eb40c13eca",
+    "v_b27051955b5b1a4d"
+  ],
+  "question": "这两段同路口视频里，那辆白车是不是同一线索？各自粗看再精看，给出联合时间线和外观相似候选。",
+  "duration_ms": 93794.2,
+  "status": "degraded",
+  "ladder": {
+    "level": "A4",
+    "reason": {
+      "zh": "多视频：对每段调用同一条 Video Agent Loop，再做三态合并与统一时间线",
+      "en": "Multiple videos: the same Video Agent Loop runs per video, then a tri-state merge and a unified timeline"
+    },
+    "estimated_calls": 8,
+    "estimated_cost_usd": 0.02,
+    "estimated_duration_s": 180.0,
+    "watched_frames": 0
+  },
+  "routing": {
+    "schema_version": "routing@1",
+    "requested": "auto",
+    "policy": "auto",
+    "level": "A4",
+    "executed": "a4_for_each",
+    "reason_code": "multi_video_for_each",
+    "reason": {
+      "zh": "多视频：对每段视频调用同一条 Video Agent Loop，再按三态合并与统一时间线输出。",
+      "en": "Multiple videos: the same Video Agent Loop runs once per video, then results are merged as tri-state with a unified timeline."
+    },
+    "signals": {
+      "intent": "compare",
+      "question_type": "T6",
+      "video_count": 2,
+      "has_index": true,
+      "prompt_requests_depth": false,
+      "vision_available": true
+    }
+  },
+  "run_id": "run_4518550de4cadacb",
+  "answer_zh": "两段视频（共 2 段、85.2s）各自进入同一条 Video Agent Loop（外层 for-each），再做三态合并与统一时间线。\n- v_e1e5e5eb40c13eca：completed；取证 6 次（工具轨迹 5 条）；细看 22.0–30.0s、34.0–42.0s；未看/未细看 0.0–22.0s、30.0–34.0s、42.0–42.6s。\n- v_b27051955b5b1a4d：completed；取证 6 次（工具轨迹 5 条）；细看 20.5–26.5s、27.5–33.5s；未看/未细看 0.0–20.5s、26.5–27.5s、33.5–42.6s。\n联合时间线：4 个实际取证窗口（对齐=unknown）。\n外观相似候选：6 条（v_b27051955b5b1a4d 26.5–29.5s；v_e1e5e5eb40c13eca 26.5–29.5s；v_b27051955b5b1a4d 13.5–16.5s；v_e1e5e5eb40c13eca 13.5–16.5s；v_b27051955b5b1a4d 37.5–40.5s；v_e1e5e5eb40c13eca 37.5–40.5s）。这是检索/外观相似线索，不是同一车辆或身份结论，需人工核对原始片段。\n合并三态：证据不足（一致 0 / 冲突 0 / 证据不足 1）。冲突并列保留，不投票、不平均。\n媒体内容哈希相同：两段是同一素材的副本，外观相似/时间线一致不能作为独立佐证。\n结论：单段观察不能确认是同一辆车或同一对象；本回答不给身份/责任结论，建议人工核对。",
+  "answer_limitations": [
+    "部分视频没有拍摄时间；时间线未做墙钟对齐。",
+    "检测到媒体内容哈希相同的副本：这些视频不是相互独立的机位。外观相似/时间线一致只能说明副本相同，不能作为跨机位一致或独立佐证。",
+    "A4 迁移状态：每个子勘查都由同一条 Video Agent Loop 真实执行（覆盖图 + 工具轨迹 + 未看区间），父级只做三态合并与 dossier 输出。",
+    "未看/未细看区间（按视频）：v_e1e5e5eb40c13eca 0.0–22.0s；v_e1e5e5eb40c13eca 30.0–34.0s；v_e1e5e5eb40c13eca 42.0–42.6s；v_b27051955b5b1a4d 0.0–20.5s；v_b27051955b5b1a4d 26.5–27.5s；v_b27051955b5b1a4d 33.5–42.6s；这些区间不能当作“没有”。"
+  ],
+  "tool_trace": [
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 680.0,
+      "ok": true,
+      "summary": "[v_e1e5e5eb40c13eca] motion_map 0.0-42.6s 0 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3233.8,
+      "ok": true,
+      "summary": "[v_e1e5e5eb40c13eca] scan 0.0-42.6s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4205.8,
+      "ok": true,
+      "summary": "[v_e1e5e5eb40c13eca] dense_frames 22.0-30.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3319.4,
+      "ok": true,
+      "summary": "[v_e1e5e5eb40c13eca] dense_frames 34.0-42.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 5478.8,
+      "ok": true,
+      "summary": "[v_e1e5e5eb40c13eca] zoom 24.0-28.0s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 687.7,
+      "ok": true,
+      "summary": "[v_b27051955b5b1a4d] motion_map 0.0-42.6s 0 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_b27051955b5b1a4d"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 3177.0,
+      "ok": true,
+      "summary": "[v_b27051955b5b1a4d] scan 0.0-42.6s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_b27051955b5b1a4d"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4681.9,
+      "ok": true,
+      "summary": "[v_b27051955b5b1a4d] dense_frames 20.5-26.5s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_b27051955b5b1a4d"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 5168.7,
+      "ok": true,
+      "summary": "[v_b27051955b5b1a4d] zoom 27.5-33.5s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_b27051955b5b1a4d"
+    },
+    {
+      "tool": "inspect_video_window",
+      "latency_ms": 4412.9,
+      "ok": true,
+      "summary": "[v_b27051955b5b1a4d] scan 33.5-42.6s 12 frames",
+      "stage": "P5",
+      "cost_kind": "model",
+      "child_video_id": "v_b27051955b5b1a4d"
+    }
+  ],
+  "tools": [
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window",
+    "inspect_video_window"
+  ],
+  "coverage": {},
+  "unseen": [
+    {
+      "t_start": 0.0,
+      "t_end": 22.0,
+      "kind": "not_fine",
+      "video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "t_start": 30.0,
+      "t_end": 34.0,
+      "kind": "not_fine",
+      "video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "t_start": 42.0,
+      "t_end": 42.583,
+      "kind": "not_fine",
+      "video_id": "v_e1e5e5eb40c13eca"
+    },
+    {
+      "t_start": 0.0,
+      "t_end": 20.5,
+      "kind": "not_fine",
+      "video_id": "v_b27051955b5b1a4d"
+    },
+    {
+      "t_start": 26.5,
+      "t_end": 27.5,
+      "kind": "not_fine",
+      "video_id": "v_b27051955b5b1a4d"
+    },
+    {
+      "t_start": 33.5,
+      "t_end": 42.583,
+      "kind": "not_fine",
+      "video_id": "v_b27051955b5b1a4d"
+    }
+  ],
+  "not_fine": [],
+  "evidence_budget": {},
+  "degradations": [
+    {
+      "code": "degraded",
+      "reason": "byte-identical media copies are not independent evidence",
+      "step": "merge",
+      "capability": "multisource.independence",
+      "impact": "",
+      "attempted": [],
+      "retryable": false
+    }
+  ],
+  "execution_consistency": "unified_video_loop",
+  "migration": {
+    "status": "for_each_loop_wired",
+    "execution_mode": "for_each_video_agent_loop",
+    "merge_impl": "loop.multisource.merge_sources",
+    "executor": "video_agent_loop",
+    "for_each_wired": true,
+    "merge_wired": true,
+    "real_executor_wired": true,
+    "children_submitted": 2,
+    "children_skipped": 0,
+    "done_zh": [
+      "外层 for-each：每个视频一条 ChildRun（独立账本/覆盖/claims/verifier_ref）",
+      "每个 child 由同一条 Video Agent Loop 真实执行（工具轨迹 + 覆盖图 + 成本）",
+      "三态合并与覆盖并集由 multisource 提供（本文件不重实现）",
+      "dossier 只作输出格式，不再产生新判断"
+    ],
+    "pending_zh": [
+      "没有多机位 GT；候选关联只做外观相似与时间线并列，不确认身份",
+      "媒体内容哈希相同的副本会被标成非独立佐证，不据此宣称跨机位一致"
+    ],
+    "done_en": [
+      "outer for-each: one ChildRun per video (independent ledger/coverage/claims/verifier_ref)",
+      "each child is really executed by the same Video Agent Loop (tool trace + coverage + cost)",
+      "tri-state merge and coverage union come from multisource (not re-implemented here)",
+      "dossier is only an output format; it no longer produces new judgements"
+    ],
+    "pending_en": [
+      "no multi-camera GT; candidate links only juxtapose appearance similarity and time, never identity",
+      "byte-identical media copies are declared as non-independent evidence, so they cannot be used as cross-camera agreement"
+    ]
+  },
+  "timeline": {
+    "timezone": "UTC",
+    "alignment": "unknown",
+    "assumptions": [
+      {
+        "video_id": "v_e1e5e5eb40c13eca",
+        "timezone": "UTC",
+        "capture_time": "",
+        "alignment": "unknown",
+        "note": {
+          "zh": "没有拍摄时间，按视频内秒与上传顺序排列，未与其它视频做墙钟对齐",
+          "en": "No capture time; ordered by in-video seconds and upload order, not wall-clock aligned"
+        }
+      },
+      {
+        "video_id": "v_b27051955b5b1a4d",
+        "timezone": "UTC",
+        "capture_time": "",
+        "alignment": "unknown",
+        "note": {
+          "zh": "没有拍摄时间，按视频内秒与上传顺序排列，未与其它视频做墙钟对齐",
+          "en": "No capture time; ordered by in-video seconds and upload order, not wall-clock aligned"
+        }
+      }
+    ],
+    "entries": [
+      {
+        "video_id": "v_b27051955b5b1a4d",
+        "video_name": "jilin_tonghua_rear_end.mp4",
+        "event_id": "obs_v_b27051955b5b1a4d_1",
+        "label": {
+          "zh": "取证窗口（未定性）",
+          "en": "Evidence window (no determination)"
+        },
+        "severity": "info",
+        "state": "observed",
+        "t_start": 20.5,
+        "t_end": 26.5,
+        "wall_clock": "",
+        "alignment": "unknown",
+        "camera_id": "",
+        "site_id": ""
+      },
+      {
+        "video_id": "v_b27051955b5b1a4d",
+        "video_name": "jilin_tonghua_rear_end.mp4",
+        "event_id": "obs_v_b27051955b5b1a4d_2",
+        "label": {
+          "zh": "取证窗口（未定性）",
+          "en": "Evidence window (no determination)"
+        },
+        "severity": "info",
+        "state": "observed",
+        "t_start": 27.5,
+        "t_end": 33.5,
+        "wall_clock": "",
+        "alignment": "unknown",
+        "camera_id": "",
+        "site_id": ""
+      },
+      {
+        "video_id": "v_e1e5e5eb40c13eca",
+        "video_name": "jilin_tonghua_rear_end.mp4",
+        "event_id": "obs_v_e1e5e5eb40c13eca_1",
+        "label": {
+          "zh": "取证窗口（未定性）",
+          "en": "Evidence window (no determination)"
+        },
+        "severity": "info",
+        "state": "observed",
+        "t_start": 22.0,
+        "t_end": 30.0,
+        "wall_clock": "",
+        "alignment": "unknown",
+        "camera_id": "",
+        "site_id": ""
+      },
+      {
+        "video_id": "v_e1e5e5eb40c13eca",
+        "video_name": "jilin_tonghua_rear_end.mp4",
+        "event_id": "obs_v_e1e5e5eb40c13eca_2",
+        "label": {
+          "zh": "取证窗口（未定性）",
+          "en": "Evidence window (no determination)"
+        },
+        "severity": "info",
+        "state": "observed",
+        "t_start": 34.0,
+        "t_end": 42.0,
+        "wall_clock": "",
+        "alignment": "unknown",
+        "camera_id": "",
+        "site_id": ""
+      }
+    ],
+    "counts": {
+      "videos": 2,
+      "events": 4,
+      "unaligned_videos": 2
+    }
+  },
+  "candidate_links": [
+    {
+      "video_id": "v_b27051955b5b1a4d",
+      "task_id": "",
+      "t_start": 26.5,
+      "t_end": 29.5,
+      "title": {
+        "zh": "jilin_tonghua_rear_end.mp4",
+        "en": "jilin_tonghua_rear_end.mp4"
+      },
+      "score": 0.5819,
+      "band": "weak",
+      "basis": [
+        "omni"
+      ],
+      "label": {
+        "zh": "外观相似线索（非身份结论）",
+        "en": "Appearance-similarity lead (not identity)"
+      },
+      "requires_human_review": true
+    },
+    {
+      "video_id": "v_e1e5e5eb40c13eca",
+      "task_id": "",
+      "t_start": 26.5,
+      "t_end": 29.5,
+      "title": {
+        "zh": "jilin_tonghua_rear_end.mp4",
+        "en": "jilin_tonghua_rear_end.mp4"
+      },
+      "score": 0.5819,
+      "band": "weak",
+      "basis": [
+        "omni"
+      ],
+      "label": {
+        "zh": "外观相似线索（非身份结论）",
+        "en": "Appearance-similarity lead (not identity)"
+      },
+      "requires_human_review": true
+    },
+    {
+      "video_id": "v_b27051955b5b1a4d",
+      "task_id": "",
+      "t_start": 13.5,
+      "t_end": 16.5,
+      "title": {
+        "zh": "jilin_tonghua_rear_end.mp4",
+        "en": "jilin_tonghua_rear_end.mp4"
+      },
+      "score": 0.5711,
+      "band": "weak",
+      "basis": [
+        "omni"
+      ],
+      "label": {
+        "zh": "外观相似线索（非身份结论）",
+        "en": "Appearance-similarity lead (not identity)"
+      },
+      "requires_human_review": true
+    },
+    {
+      "video_id": "v_e1e5e5eb40c13eca",
+      "task_id": "",
+      "t_start": 13.5,
+      "t_end": 16.5,
+      "title": {
+        "zh": "jilin_tonghua_rear_end.mp4",
+        "en": "jilin_tonghua_rear_end.mp4"
+      },
+      "score": 0.5711,
+      "band": "weak",
+      "basis": [
+        "omni"
+      ],
+      "label": {
+        "zh": "外观相似线索（非身份结论）",
+        "en": "Appearance-similarity lead (not identity)"
+      },
+      "requires_human_review": true
+    },
+    {
+      "video_id": "v_b27051955b5b1a4d",
+      "task_id": "",
+      "t_start": 37.5,
+      "t_end": 40.5,
+      "title": {
+        "zh": "jilin_tonghua_rear_end.mp4",
+        "en": "jilin_tonghua_rear_end.mp4"
+      },
+      "score": 0.5688,
+      "band": "weak",
+      "basis": [
+        "omni"
+      ],
+      "label": {
+        "zh": "外观相似线索（非身份结论）",
+        "en": "Appearance-similarity lead (not identity)"
+      },
+      "requires_human_review": true
+    },
+    {
+      "video_id": "v_e1e5e5eb40c13eca",
+      "task_id": "",
+      "t_start": 37.5,
+      "t_end": 40.5,
+      "title": {
+        "zh": "jilin_tonghua_rear_end.mp4",
+        "en": "jilin_tonghua_rear_end.mp4"
+      },
+      "score": 0.5688,
+      "band": "weak",
+      "basis": [
+        "omni"
+      ],
+      "label": {
+        "zh": "外观相似线索（非身份结论）",
+        "en": "Appearance-similarity lead (not identity)"
+      },
+      "requires_human_review": true
+    }
+  ],
+  "merge": {
+    "overall_state": "insufficient_evidence",
+    "counts": {
+      "agree": 0,
+      "conflict": 0,
+      "insufficient_evidence": 1
+    },
+    "verdicts": [
+      {
+        "claim_key": "cross_video_observation",
+        "sources": [
+          {
+            "claim_id": "claim_v_b27051955b5b1a4d_obs",
+            "claim_key": "cross_video_observation",
+            "state": "unknown",
+            "statement_zh": "视频 v_b27051955b5b1a4d 的独立观察：本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车 仅凭本段不能确认跨视频同一对象。",
+            "statement_en": "Independent observation on video v_b27051955b5b1a4d: 2 fine-inspected window(s) (20.5–26.5s、27.5–33.5s); the original model wording is in Chinese. This does not confirm that an object in another video is the same one.",
+            "evidence": [
+              {
+                "video_id": "v_b27051955b5b1a4d",
+                "t_start": 20.5,
+                "t_end": 26.5,
+                "tool": "video_agent_loop",
+                "kind": "observed_window"
+              },
+              {
+                "video_id": "v_b27051955b5b1a4d",
+                "t_start": 27.5,
+                "t_end": 33.5,
+                "tool": "video_agent_loop",
+                "kind": "observed_window"
+              }
+            ],
+            "quote_zh": "本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车",
+            "quote_en": "",
+            "t_start": 20.5,
+            "t_end": 33.5,
+            "video_id": "v_b27051955b5b1a4d",
+            "provided": true,
+            "reason_zh": "",
+            "reason_en": ""
+          },
+          {
+            "claim_id": "claim_v_e1e5e5eb40c13eca_obs",
+            "claim_key": "cross_video_observation",
+            "state": "unknown",
+            "statement_zh": "视频 v_e1e5e5eb40c13eca 的独立观察：已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程 仅凭本段不能确认跨视频同一对象。",
+            "statement_en": "Independent observation on video v_e1e5e5eb40c13eca: 2 fine-inspected window(s) (22.0–30.0s、34.0–42.0s); the original model wording is in Chinese. This does not confirm that an object in another video is the same one.",
+            "evidence": [
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "t_start": 22.0,
+                "t_end": 30.0,
+                "tool": "video_agent_loop",
+                "kind": "observed_window"
+              },
+              {
+                "video_id": "v_e1e5e5eb40c13eca",
+                "t_start": 34.0,
+                "t_end": 42.0,
+                "tool": "video_agent_loop",
+                "kind": "observed_window"
+              }
+            ],
+            "quote_zh": "已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程",
+            "quote_en": "",
+            "t_start": 22.0,
+            "t_end": 42.0,
+            "video_id": "v_e1e5e5eb40c13eca",
+            "provided": true,
+            "reason_zh": "",
+            "reason_en": ""
+          }
+        ],
+        "missing_videos": [],
+        "resolution": null,
+        "requires_review": false,
+        "state": "insufficient_evidence",
+        "polarity": null,
+        "reason_zh": "证据不足，无法合并出结论：未知：v_b27051955b5b1a4d、v_e1e5e5eb40c13eca；需要补看/追加预算，不得写成「都没有」。",
+        "reason_en": "insufficient evidence to merge: unknown ['v_b27051955b5b1a4d', 'v_e1e5e5eb40c13eca']; more coverage/budget is required, and this must not be written as 'neither'."
+      }
+    ],
+    "claims": [
+      {
+        "claim_key": "cross_video_observation",
+        "claim_id": "claim_v_b27051955b5b1a4d_obs",
+        "state": "unknown",
+        "statement_zh": "视频 v_b27051955b5b1a4d 的独立观察：本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车 仅凭本段不能确认跨视频同一对象。",
+        "statement_en": "Independent observation on video v_b27051955b5b1a4d: 2 fine-inspected window(s) (20.5–26.5s、27.5–33.5s); the original model wording is in Chinese. This does not confirm that an object in another video is the same one.",
+        "evidence": [
+          {
+            "video_id": "v_b27051955b5b1a4d",
+            "t_start": 20.5,
+            "t_end": 26.5,
+            "tool": "video_agent_loop",
+            "kind": "observed_window"
+          },
+          {
+            "video_id": "v_b27051955b5b1a4d",
+            "t_start": 27.5,
+            "t_end": 33.5,
+            "tool": "video_agent_loop",
+            "kind": "observed_window"
+          }
+        ],
+        "quote_zh": "本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车",
+        "quote_en": "",
+        "t_start": 20.5,
+        "t_end": 33.5,
+        "video_id": "v_b27051955b5b1a4d",
+        "provided": true,
+        "reason_zh": "",
+        "reason_en": ""
+      },
+      {
+        "claim_key": "cross_video_observation",
+        "claim_id": "claim_v_e1e5e5eb40c13eca_obs",
+        "state": "unknown",
+        "statement_zh": "视频 v_e1e5e5eb40c13eca 的独立观察：已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程 仅凭本段不能确认跨视频同一对象。",
+        "statement_en": "Independent observation on video v_e1e5e5eb40c13eca: 2 fine-inspected window(s) (22.0–30.0s、34.0–42.0s); the original model wording is in Chinese. This does not confirm that an object in another video is the same one.",
+        "evidence": [
+          {
+            "video_id": "v_e1e5e5eb40c13eca",
+            "t_start": 22.0,
+            "t_end": 30.0,
+            "tool": "video_agent_loop",
+            "kind": "observed_window"
+          },
+          {
+            "video_id": "v_e1e5e5eb40c13eca",
+            "t_start": 34.0,
+            "t_end": 42.0,
+            "tool": "video_agent_loop",
+            "kind": "observed_window"
+          }
+        ],
+        "quote_zh": "已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程",
+        "quote_en": "",
+        "t_start": 22.0,
+        "t_end": 42.0,
+        "video_id": "v_e1e5e5eb40c13eca",
+        "provided": true,
+        "reason_zh": "",
+        "reason_en": ""
+      }
+    ],
+    "children": [
+      {
+        "video_id": "v_b27051955b5b1a4d",
+        "status": "completed",
+        "verifier_ref": "verifier:t_4595b265729b0b22:v_b27051955b5b1a4d",
+        "claims": 1,
+        "error_zh": "",
+        "error_en": ""
+      },
+      {
+        "video_id": "v_e1e5e5eb40c13eca",
+        "status": "completed",
+        "verifier_ref": "verifier:t_4595b265729b0b22:v_e1e5e5eb40c13eca",
+        "claims": 1,
+        "error_zh": "",
+        "error_en": ""
+      }
+    ],
+    "coverage": {
+      "duration_s": 85.166666,
+      "accounted_s": 85.166,
+      "inspected_s": 28.0,
+      "measured_s": 0.0,
+      "sampled_s": 57.166,
+      "indexed_s": 0.0,
+      "failed_s": 0.0,
+      "unwatched_s": 0.000666,
+      "balanced": true,
+      "videos": [
+        {
+          "video_id": "v_b27051955b5b1a4d",
+          "status": "completed",
+          "duration_s": 42.583333,
+          "inspected_s": 12.0,
+          "measured_s": 0,
+          "sampled_s": 30.583,
+          "indexed_s": 0,
+          "failed_s": 0,
+          "unwatched_s": 0.000333,
+          "failure_reason_zh": "",
+          "failure_reason_en": ""
+        },
+        {
+          "video_id": "v_e1e5e5eb40c13eca",
+          "status": "completed",
+          "duration_s": 42.583333,
+          "inspected_s": 16.0,
+          "measured_s": 0,
+          "sampled_s": 26.583,
+          "indexed_s": 0,
+          "failed_s": 0,
+          "unwatched_s": 0.000333,
+          "failure_reason_zh": "",
+          "failure_reason_en": ""
+        }
+      ],
+      "declarations_zh": [
+        "覆盖按并集声明：总时长 85.17s；细看 28.00s；测量 0.00s；抽样 57.17s；仅索引 0.00s；失败 0.00s；未看 0.00s。",
+        "不提供平均覆盖率——它会把某一段完全没看掩盖掉。"
+      ],
+      "declarations_en": [
+        "coverage declared as a union: total 85.17s; inspected 28.00s; measured 0.00s; sampled 57.17s; indexed 0.00s; failed 0.00s; unwatched 0.00s.",
+        "average coverage is deliberately not reported: it hides a video that was never watched."
+      ],
+      "notes_zh": [
+        "失败与未看分开列：失败是「试过但没拿到」，未看是「根本没试」。",
+        "取消的子勘查：已看部分保留，未看部分计入未看（不是失败）。",
+        "未提交的视频按未看计入总时长。"
+      ],
+      "notes_en": [
+        "failed and unwatched are listed separately: failed means tried without a usable result; unwatched means never attempted.",
+        "cancelled children keep what was watched; the rest counts as unwatched, not failed.",
+        "videos that were never submitted count as unwatched in the total duration."
+      ]
+    },
+    "cost": {
+      "children": {
+        "v_e1e5e5eb40c13eca": {
+          "tokens": null,
+          "wall_ms": 41125.0,
+          "cpu_s": null,
+          "frames": null,
+          "amount": 0.0,
+          "unknown_axes": [
+            "tokens",
+            "cpu_s",
+            "frames"
+          ]
+        },
+        "v_b27051955b5b1a4d": {
+          "tokens": null,
+          "wall_ms": 44145.0,
+          "cpu_s": null,
+          "frames": null,
+          "amount": 0.0,
+          "unknown_axes": [
+            "tokens",
+            "cpu_s",
+            "frames"
+          ]
+        }
+      },
+      "children_total": {
+        "tokens": 0.0,
+        "wall_ms": 85270.0,
+        "cpu_s": 0.0,
+        "frames": 0.0,
+        "amount": 0.0,
+        "unknown_axes": [
+          "cpu_s",
+          "frames",
+          "tokens"
+        ]
+      },
+      "merge": {
+        "tokens": null,
+        "wall_ms": null,
+        "cpu_s": null,
+        "frames": null,
+        "amount": null,
+        "unknown_axes": [
+          "tokens",
+          "wall_ms",
+          "cpu_s",
+          "frames",
+          "amount"
+        ]
+      },
+      "review": {
+        "tokens": null,
+        "wall_ms": null,
+        "cpu_s": null,
+        "frames": null,
+        "amount": null,
+        "unknown_axes": [
+          "tokens",
+          "wall_ms",
+          "cpu_s",
+          "frames",
+          "amount"
+        ]
+      },
+      "total": {
+        "tokens": 0.0,
+        "wall_ms": 85270.0,
+        "cpu_s": 0.0,
+        "frames": 0.0,
+        "amount": 0.0,
+        "unknown_axes": [
+          "amount",
+          "cpu_s",
+          "frames",
+          "tokens",
+          "wall_ms"
+        ],
+        "formula": "sum(children) + merge + review"
+      },
+      "fields_separate": true,
+      "note_zh": "父成本分列：子勘查合计 / 合并 / 复核；合计=三者之和，不把公共成本摊进子预算。",
+      "note_en": "parent cost is split into children total / merge / review; total is their sum and common cost is never folded into child budgets."
+    },
+    "declarations_zh": [
+      "合并三态：一致 0 项、冲突 0 项、证据不足 1 项（整体：证据不足）。",
+      "冲突并列保留，不投票、不平均；证据不足不得写成「都没有」。",
+      "覆盖按并集声明：总时长 85.17s；细看 28.00s；测量 0.00s；抽样 57.17s；仅索引 0.00s；失败 0.00s；未看 0.00s。",
+      "不提供平均覆盖率——它会把某一段完全没看掩盖掉。"
+    ],
+    "declarations_en": [
+      "merge tri-state: agree 0, conflict 0, insufficient_evidence 1 (overall: insufficient evidence).",
+      "conflicts are kept side by side with no voting or averaging; insufficient evidence is never written as 'neither'.",
+      "coverage declared as a union: total 85.17s; inspected 28.00s; measured 0.00s; sampled 57.17s; indexed 0.00s; failed 0.00s; unwatched 0.00s.",
+      "average coverage is deliberately not reported: it hides a video that was never watched."
+    ],
+    "notes_zh": [
+      "合并只排序与并列，不做「多数票」或「取平均」。",
+      "每条一致/冲突结论都带来源视频与时间点（引用可回查）。"
+    ],
+    "notes_en": [
+      "merging only orders and juxtaposes claims; no majority vote and no averaging.",
+      "every agreed/conflicting claim carries its source video and time point for citation."
+    ],
+    "merge_impl": "loop.multisource.merge_sources"
+  },
+  "children": [
+    {
+      "video_id": "v_e1e5e5eb40c13eca",
+      "status": "completed",
+      "duration_s": 42.583333333333336,
+      "coverage": {
+        "duration_s": 42.583333,
+        "accounted_s": 42.583,
+        "inspected": [
+          {
+            "t_start": 22.0,
+            "t_end": 30.0,
+            "precision": "fine"
+          },
+          {
+            "t_start": 34.0,
+            "t_end": 42.0,
+            "precision": "fine"
+          }
+        ],
+        "measured": [],
+        "sampled": [
+          {
+            "t_start": 0.0,
+            "t_end": 22.0,
+            "density": {
+              "count": 12,
+              "fps": 0.0
+            },
+            "tool": "scan"
+          },
+          {
+            "t_start": 30.0,
+            "t_end": 34.0,
+            "density": {
+              "count": 12,
+              "fps": 0.0
+            },
+            "tool": "scan"
+          },
+          {
+            "t_start": 42.0,
+            "t_end": 42.583,
+            "density": {
+              "count": 12,
+              "fps": 0.0
+            },
+            "tool": "scan"
+          }
+        ],
+        "indexed": [],
+        "unknown": [
+          {
+            "t_start": 42.583,
+            "t_end": 42.583333
+          }
+        ],
+        "failed": [],
+        "failed_history": []
+      },
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 22.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 30.0,
+          "t_end": 34.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 42.0,
+          "t_end": 42.583,
+          "kind": "not_fine"
+        }
+      ],
+      "not_fine": [
+        {
+          "t_start": 0.0,
+          "t_end": 22.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 30.0,
+          "t_end": 34.0,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 42.0,
+          "t_end": 42.583,
+          "kind": "not_fine"
+        }
+      ],
+      "observed_windows": [
+        {
+          "t_start": 22.0,
+          "t_end": 30.0
+        },
+        {
+          "t_start": 34.0,
+          "t_end": 42.0
+        },
+        {
+          "t_start": 0.0,
+          "t_end": 22.0
+        },
+        {
+          "t_start": 30.0,
+          "t_end": 34.0
+        },
+        {
+          "t_start": 42.0,
+          "t_end": 42.583
+        }
+      ],
+      "fine_windows": [
+        {
+          "t_start": 22.0,
+          "t_end": 30.0
+        },
+        {
+          "t_start": 34.0,
+          "t_end": 42.0
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "claim_v_e1e5e5eb40c13eca_obs",
+          "claim_key": "cross_video_observation",
+          "state": "unknown",
+          "statement_zh": "视频 v_e1e5e5eb40c13eca 的独立观察：已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程 仅凭本段不能确认跨视频同一对象。",
+          "statement_en": "Independent observation on video v_e1e5e5eb40c13eca: 2 fine-inspected window(s) (22.0–30.0s、34.0–42.0s); the original model wording is in Chinese. This does not confirm that an object in another video is the same one.",
+          "evidence": [
+            {
+              "video_id": "v_e1e5e5eb40c13eca",
+              "t_start": 22.0,
+              "t_end": 30.0,
+              "tool": "video_agent_loop",
+              "kind": "observed_window"
+            },
+            {
+              "video_id": "v_e1e5e5eb40c13eca",
+              "t_start": 34.0,
+              "t_end": 42.0,
+              "tool": "video_agent_loop",
+              "kind": "observed_window"
+            }
+          ],
+          "quote_zh": "已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程",
+          "quote_en": "",
+          "t_start": 22.0,
+          "t_end": 42.0,
+          "goal": "这两段同路口视频里，那辆白车是不是同一线索？各自粗看再精看，给出联合时间线和外观相似候选。"
+        }
+      ],
+      "cost": {
+        "calls": 6,
+        "input_tokens": 31588,
+        "output_tokens": 2656,
+        "amount": 0.0,
+        "wall_ms": 41125
+      },
+      "events": [
+        {
+          "event_id": "obs_v_e1e5e5eb40c13eca_1",
+          "type": "observation",
+          "name_zh": "取证窗口（未定性）",
+          "name_en": "Evidence window (no determination)",
+          "severity": "info",
+          "state": "observed",
+          "t_start": 22.0,
+          "t_end": 30.0
+        },
+        {
+          "event_id": "obs_v_e1e5e5eb40c13eca_2",
+          "type": "observation",
+          "name_zh": "取证窗口（未定性）",
+          "name_en": "Evidence window (no determination)",
+          "severity": "info",
+          "state": "observed",
+          "t_start": 34.0,
+          "t_end": 42.0
+        }
+      ],
+      "reason_code": "",
+      "error_zh": "",
+      "error_en": "",
+      "answer_zh": "已看完本片（v_e1e5e5eb40c13eca，42.6s），共 5 次取证调用，预算已用尽。以下是本片事实，不含对另一段视频的任何推断。\n\n粗看与定位\n- motion_map 全片 0–42.6s：23 个采样点，运动峰值 24.7% 在 23.29s，其后 28.67s（22.9%）、30.46s（22.2%）、39.42s（19.7%）也有较高值，属于车辆连续通过造成的运动，不是冲击尖峰。\n- scan 全片 12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）：同路口场景，画面左侧停着银色 SUV、深灰轿车、绿白出租车，右侧停银色轿车；期间有白色面包车、白绿相间出租车、白色 SUV 和远处白色轿车经过。画面下方有一大片深色水迹/污迹，旁边一个红色灭火器。这名行人在 0–2s 从右向左走过。这一遍未看到车辆之间或车与人的明显接触。\n\n精看窗口\n- 22.0–29.75s（dense_frames，12 帧 / 4fps）：一辆白色中大型 SUV 从画面右上向左下行驶，24.8s 前车身逐渐放大，25.5s 后部分出画，29.75s 基本驶出左缘；全程持续行驶，没有停车，与左侧出租车、银色 SUV 保持横向距离，未见接触。这一段正好盖住 23.29s 的运动峰值。\n- 24.0–25.83s（zoom，放大右上方区域，12 帧）：白 SUV 车头朝左下。外观可见：大尺寸竖条（直瀑式）镀铬进气格栅；引擎盖前沿有横向字母标识，疑似“HAVAL”；纵向银色车顶行李架；侧窗深色贴膜；前牌蓝底白字，开头似“冀F”，后续字符模糊不可辨；车身侧面未见贴纸、拉花或明显凹陷划痕。尾灯与后保险杠在该视角下不可见。\n- 34.0–41.75s（dense_frames，12 帧 / 4fps）：画面偏左有一辆白色 MPV 持续行驶，约 39.5s 驶出左缘；右侧远处道路上有多辆白色轿车进出，因距离远、清晰度有限，无法判断是停放还是行驶；未见任何接触、抛洒或明显交通异常。\n\n联合时间线（仅本片，供与另一段对齐时使用）\n- 0–22s：仅有 0.5fps 抽样，粗看有白色面包车、白绿出租车、白色 SUV 等通过，0s 与 40s 远处右侧均有白色轿车。\n- 22.0–29.75s：白色 SUV（直瀑格栅/疑似 HAVAL/银色行李架）从右上向左下驶出，23.3s 前后为本片运动最高点。\n- 34.0–41.75s：白色 MPV 从偏左驶出；远处多辆白车无法看清状态。\n\n外观相似候选（供跨视频比对，不等于同一辆车）\n- 候选 A：白色中大型 SUV，竖条镀铬大格栅、引擎盖前沿横向字母标、纵向银色车顶行李架、深色侧窗、蓝底白字车牌（首段似“冀F”）。若另一段出现同款前脸+行李架+蓝牌白车，可作为优先比对对象。\n- 候选 B：白色 MPV（商务车形态，车顶行李架），本片 34–42s 出现。\n- 候选 C：远处白色轿车群，本片仅能看出“白色轿车”，无任何可辨识特征，无法比对。\n以上均为外观相似，不构成同一车辆认定；身份需要车牌完整字符、车损/贴纸等唯一特征或另一段的正脸/尾部画面才能判断。\n\n没看或没细看的区间（这些区间不能写成“没有发生”）\n- 0–22.0s：只做了 0.5fps 的 12 帧抽样，属于“未细看”；此区间内的快速动作、短暂接触可能被漏掉。\n- 30.0–34.0s：未细看（仅 0.5fps 抽样，28s 与 32s 两帧之间）。\n- 42.0–42.583s：未看（尾端 0.58s）。\n- 另外，所有结论都只来自单个时间窗口的观察，本片“未见接触”只是所看区间的观察结果，不是全片定性；需要事件级定性应走完整 Skill/报告流程，由界面确认。\n\n取证预算 5/5 已用完，本片无法再增加窗口。",
+      "answer_en": "Original answer (Chinese) from the child run; 5 tool call(s), 2 fine-inspected window(s).",
+      "tool_trace": [
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 680.0,
+          "ok": true,
+          "summary": "motion_map 0.0-42.6s 0 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 3233.8,
+          "ok": true,
+          "summary": "scan 0.0-42.6s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 4205.8,
+          "ok": true,
+          "summary": "dense_frames 22.0-30.0s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 3319.4,
+          "ok": true,
+          "summary": "dense_frames 34.0-42.0s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 5478.8,
+          "ok": true,
+          "summary": "zoom 24.0-28.0s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        }
+      ],
+      "engine": "openjiuwen.ReActAgent",
+      "model": "deepseek-v4.1-flash",
+      "evidence_budget": {
+        "duration_s": 42.583,
+        "tier": "standard",
+        "calls": 5,
+        "frames_per_call": 12,
+        "frames": 60,
+        "floor_calls": 4,
+        "per_minute": 6.0,
+        "cap": 24,
+        "raw_calls": 4.258,
+        "scans_after_map": 4,
+        "motion_map_covered": true,
+        "source": "duration_ratio+tier"
+      },
+      "note_zh": "同一 Video Agent Loop 的真实子勘查；只声明本段看过的窗口。",
+      "note_en": "A real child investigation in the same Video Agent Loop; only the windows actually inspected in this video are declared."
+    },
+    {
+      "video_id": "v_b27051955b5b1a4d",
+      "status": "completed",
+      "duration_s": 42.583333333333336,
+      "coverage": {
+        "duration_s": 42.583333,
+        "accounted_s": 42.583,
+        "inspected": [
+          {
+            "t_start": 20.5,
+            "t_end": 26.5,
+            "precision": "fine"
+          },
+          {
+            "t_start": 27.5,
+            "t_end": 33.5,
+            "precision": "fine"
+          }
+        ],
+        "measured": [],
+        "sampled": [
+          {
+            "t_start": 0.0,
+            "t_end": 20.5,
+            "density": {
+              "count": 12,
+              "fps": 0.0
+            },
+            "tool": "scan"
+          },
+          {
+            "t_start": 26.5,
+            "t_end": 27.5,
+            "density": {
+              "count": 12,
+              "fps": 0.0
+            },
+            "tool": "scan"
+          },
+          {
+            "t_start": 33.5,
+            "t_end": 42.583,
+            "density": {
+              "count": 12,
+              "fps": 0.0
+            },
+            "tool": "scan"
+          }
+        ],
+        "indexed": [],
+        "unknown": [
+          {
+            "t_start": 42.583,
+            "t_end": 42.583333
+          }
+        ],
+        "failed": [],
+        "failed_history": []
+      },
+      "unseen": [
+        {
+          "t_start": 0.0,
+          "t_end": 20.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 26.5,
+          "t_end": 27.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 33.5,
+          "t_end": 42.583,
+          "kind": "not_fine"
+        }
+      ],
+      "not_fine": [
+        {
+          "t_start": 0.0,
+          "t_end": 20.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 26.5,
+          "t_end": 27.5,
+          "kind": "not_fine"
+        },
+        {
+          "t_start": 33.5,
+          "t_end": 42.583,
+          "kind": "not_fine"
+        }
+      ],
+      "observed_windows": [
+        {
+          "t_start": 20.5,
+          "t_end": 26.5
+        },
+        {
+          "t_start": 27.5,
+          "t_end": 33.5
+        },
+        {
+          "t_start": 0.0,
+          "t_end": 20.5
+        },
+        {
+          "t_start": 26.5,
+          "t_end": 27.5
+        },
+        {
+          "t_start": 33.5,
+          "t_end": 42.583
+        }
+      ],
+      "fine_windows": [
+        {
+          "t_start": 20.5,
+          "t_end": 26.5
+        },
+        {
+          "t_start": 27.5,
+          "t_end": 33.5
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "claim_v_b27051955b5b1a4d_obs",
+          "claim_key": "cross_video_observation",
+          "state": "unknown",
+          "statement_zh": "视频 v_b27051955b5b1a4d 的独立观察：本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车 仅凭本段不能确认跨视频同一对象。",
+          "statement_en": "Independent observation on video v_b27051955b5b1a4d: 2 fine-inspected window(s) (20.5–26.5s、27.5–33.5s); the original model wording is in Chinese. This does not confirm that an object in another video is the same one.",
+          "evidence": [
+            {
+              "video_id": "v_b27051955b5b1a4d",
+              "t_start": 20.5,
+              "t_end": 26.5,
+              "tool": "video_agent_loop",
+              "kind": "observed_window"
+            },
+            {
+              "video_id": "v_b27051955b5b1a4d",
+              "t_start": 27.5,
+              "t_end": 33.5,
+              "tool": "video_agent_loop",
+              "kind": "observed_window"
+            }
+          ],
+          "quote_zh": "本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车",
+          "quote_en": "",
+          "t_start": 20.5,
+          "t_end": 33.5,
+          "goal": "这两段同路口视频里，那辆白车是不是同一线索？各自粗看再精看，给出联合时间线和外观相似候选。"
+        }
+      ],
+      "cost": {
+        "calls": 6,
+        "input_tokens": 39179,
+        "output_tokens": 2959,
+        "amount": 0.0,
+        "wall_ms": 44145
+      },
+      "events": [
+        {
+          "event_id": "obs_v_b27051955b5b1a4d_1",
+          "type": "observation",
+          "name_zh": "取证窗口（未定性）",
+          "name_en": "Evidence window (no determination)",
+          "severity": "info",
+          "state": "observed",
+          "t_start": 20.5,
+          "t_end": 26.5
+        },
+        {
+          "event_id": "obs_v_b27051955b5b1a4d_2",
+          "type": "observation",
+          "name_zh": "取证窗口（未定性）",
+          "name_en": "Evidence window (no determination)",
+          "severity": "info",
+          "state": "observed",
+          "t_start": 27.5,
+          "t_end": 33.5
+        }
+      ],
+      "reason_code": "",
+      "error_zh": "",
+      "error_en": "",
+      "answer_zh": "本片（v_b27051955b5b1a4d，42.6s）取证已完成，5 次调用预算用尽。下面是这一段视频本身看到的东西。\n\n看过的区间与方式\n- 0–42.6s：motion_map 零 token 运动曲线，23 个采样点。峰值 23.29s（24.7%），21–31s 是持续高活动带，28.7s（22.8%）、30.5s（22.2%）、39.4s（19.7%）为次峰。\n- 0–42.6s：scan 粗看，12 帧（0/2/6/10/14/18/20/24/28/32/36/40s）。\n- 20.5–26.5s：dense_frames 逐帧，12 帧（约 4fps，峰值就在其中）。\n- 27.5–33.5s：zoom 放大，返回帧实际覆盖 27.5–29.33s。\n- 33.5–42.6s：scan 尝试，但返回的时间戳与请求区间不一致（描述内容只到约 8.3s 的相对时间），这一段**不能算可靠观察**。\n\n本片的白色车辆候选（外观候选，非身份认定）\n- 候选 A｜白绿相间出租车：约 10s 从画面右侧驶入，向左侧行驶，约 24s 车尾移出左侧。车身白色、下半部与车尾绿色涂装、车顶有出租车顶灯、轿车形态。\n- 候选 B｜纯白 SUV：约 28s 从左侧驶入，向右行驶，约 32s 后在画面中。特征：紧凑/中型 SUV、线条圆润、黑色侧裙轮眉、车顶银色行李架 + 前半部全景天窗（黑色玻璃）、尾灯横向布置偏红、侧窗深色膜（后排更深）、多辐银色铝合金轮毂、无可见贴纸拉花、蓝底白字车牌（号码在该角度与分辨率下看不清）。\n- 候选 C｜尾段疑似白色 MPV：白色车身、侧滑门、横向镀铬格栅、蓝色车牌。因该窗口返回时间戳异常，只能算**弱候选**，不采信具体秒数。\n\n异常与接触\n- 运动峰值 23.29s 精看结果：是出租车驶离画面造成的画面变化，20.5–26.5s 内未见碰撞、急停或明显变向；22s 前后出租车左侧与路边停放的银色 SUV 距离较近，但观察未显示接触。这是视觉观察，未做像素间距测量，不能当作\"确认无接触\"的定量结论。\n- 本片没有出现我判定为事故的画面；也无任何 L4 测量或事件定性。\n\n给联合比对的可用线索（不涉及另一段视频内容）\n- 若另一段里的白车是\"纯白 SUV + 银色行李架 + 全景天窗 + 多辐银轮毂 + 深色车窗\"，则与本片候选 B 属于同一外观族，值得优先联合比对。\n- 若是\"白身绿涂装 + 出租车顶灯\"，对应本片候选 A。\n- 若是\"白色 MPV / 侧滑门\"，对应本片候选 C（证据较弱）。\n- 行驶方向、入画/出画时刻、车牌字符是最强的判别项，但本片车牌读不出，需在另一段视频里以同样清晰度比对；且外观相似只能作候选，不能确认是同一辆车。\n\n没看或没细看的区间（不得当作\"没有\"）\n- 0–20.5s：仅抽样（0–42.6s 累计 36 帧 / 0.66fps），10s 出租车入画前后的细节未逐帧看。\n- 26.5–27.5s：未细看（空档）。\n- 33.5–42.6s：返回不可靠，实际未可靠观察；39.4s 那次运动抬升的原因**未知**。\n- 全片：无测量类调用（未做对象间距/校准测量）、无 OCR 读牌、无证据帧读图；运动曲线为帧差，不区分车型。\n\n要补齐 33.5–42.6s 与 0–20.5s 的细节、或对候选 B 做间距测量，需要新开一轮预算；本轮 5/5 已用尽。若要做事件定性与联合报告，建议提交全流程分析（由界面发起），我这里不能自行创建任务或导出证据。",
+      "answer_en": "Original answer (Chinese) from the child run; 5 tool call(s), 2 fine-inspected window(s).",
+      "tool_trace": [
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 687.7,
+          "ok": true,
+          "summary": "motion_map 0.0-42.6s 0 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 3177.0,
+          "ok": true,
+          "summary": "scan 0.0-42.6s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 4681.9,
+          "ok": true,
+          "summary": "dense_frames 20.5-26.5s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 5168.7,
+          "ok": true,
+          "summary": "zoom 27.5-33.5s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        },
+        {
+          "tool": "inspect_video_window",
+          "latency_ms": 4412.9,
+          "ok": true,
+          "summary": "scan 33.5-42.6s 12 frames",
+          "stage": "P5",
+          "cost_kind": "model"
+        }
+      ],
+      "engine": "openjiuwen.ReActAgent",
+      "model": "deepseek-v4.1-flash",
+      "evidence_budget": {
+        "duration_s": 42.583,
+        "tier": "standard",
+        "calls": 5,
+        "frames_per_call": 12,
+        "frames": 60,
+        "floor_calls": 4,
+        "per_minute": 6.0,
+        "cap": 24,
+        "raw_calls": 4.258,
+        "scans_after_map": 4,
+        "motion_map_covered": true,
+        "source": "duration_ratio+tier"
+      },
+      "note_zh": "同一 Video Agent Loop 的真实子勘查；只声明本段看过的窗口。",
+      "note_en": "A real child investigation in the same Video Agent Loop; only the windows actually inspected in this video are declared."
+    }
+  ],
+  "media_duplicates": {
+    "duplicate_groups": [
+      {
+        "sha256": "fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439",
+        "video_ids": [
+          "v_b27051955b5b1a4d",
+          "v_e1e5e5eb40c13eca"
+        ]
+      }
+    ],
+    "independent_evidence": false,
+    "declarations_zh": [
+      "检测到媒体内容哈希相同的副本：这些视频不是相互独立的机位。外观相似/时间线一致只能说明副本相同，不能作为跨机位一致或独立佐证。"
+    ],
+    "declarations_en": [
+      "Byte-identical media copies were detected: these videos are not independent cameras. Appearance similarity or timeline agreement only reflects the copies and cannot be used as cross-camera agreement or independent evidence."
+    ]
+  },
+  "checks": {
+    "a4_executed": true,
+    "not_plan_pending": true,
+    "real_executor": true,
+    "children": 2,
+    "children_completed": 2,
+    "children_with_trace": 2,
+    "child_checks": [
+      {
+        "video_id": "v_e1e5e5eb40c13eca",
+        "status": "completed",
+        "tool_calls": 5,
+        "has_coarse": true,
+        "has_locate_or_fine": true,
+        "has_unseen": true,
+        "error_zh": ""
+      },
+      {
+        "video_id": "v_b27051955b5b1a4d",
+        "status": "completed",
+        "tool_calls": 5,
+        "has_coarse": true,
+        "has_locate_or_fine": true,
+        "has_unseen": true,
+        "error_zh": ""
+      }
+    ],
+    "joint_timeline": true,
+    "candidate_links": 6,
+    "merge_tristate": "insufficient_evidence",
+    "lists_unseen": true,
+    "lists_candidate": true,
+    "not_identity": true,
+    "duplicate_media_declared": true,
+    "tool_calls": 10
+  },
+  "result": "passed"
+}

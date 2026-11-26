@@ -1,0 +1,127 @@
+/* ============================================================================
+   Video Arts 控制台 · 「提交分析任务」页专用样式
+   规则（与 config.css 同纪律）：
+     · 只消费 tokens.css 的变量，不重定义全局变量、不写裸色值（品牌色透明档与
+       config.css 一致，用 rgba(10,89,247,…) 表达聚焦态）；
+     · 类名统一 sub- 前缀，能复用 app.css 的通用类（card / tbl / kv / pill / btn）一律复用；
+     · 不引入新动效：过渡只走 app.css 既有声明，`html[data-motion="off"]` 时统一下线。
+   ========================================================================== */
+
+/* ---------- ① 版式（左：上传与参数；右：进行中的任务） ---------- */
+.sub-grid{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:18px;align-items:start;}
+.sub-main{display:flex;flex-direction:column;gap:14px;min-width:0;}
+.sub-aside{display:flex;flex-direction:column;gap:14px;}
+.sub-guards{display:flex;flex-direction:column;gap:10px;}
+
+/* ---------- ② 拖放上传区 ---------- */
+.sub-drop{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  min-height:156px;padding:22px 18px;text-align:center;cursor:pointer;
+  border:1.5px dashed var(--line-3);border-radius:var(--r-lg);background:var(--surface-3);
+}
+.sub-drop:hover{border-color:rgba(10,89,247,.45);background:var(--info-bg);}
+.sub-drop:focus-visible{outline:2px solid rgba(10,89,247,.35);outline-offset:2px;}
+.sub-drop.over{border-color:var(--brand);border-style:solid;background:var(--info-bg);}
+.sub-drop.disabled{cursor:not-allowed;opacity:.55;}
+.sub-drop-ico{
+  width:40px;height:40px;border-radius:12px;background:var(--surface);color:var(--ink-2);
+  border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+}
+.sub-drop-t{font-size:13.5px;font-weight:600;color:var(--ink);}
+.sub-drop.disabled .sub-drop-ico,
+.sub-drop.disabled .sub-drop-t{color:var(--faint);}
+
+/* 上传进度（复用 app.css 的 .bar，只补一个百分比读数） */
+.sub-progress{margin-top:12px;}
+.sub-progress .hint{margin-top:6px;}
+
+/* 实测信息块：与服务端 ffprobe 字段一一对应，不做改写 */
+.sub-meas{
+  margin-top:14px;padding:12px 14px;border-radius:var(--r-lg);
+  border:1px solid var(--line);background:var(--surface-3);
+}
+
+/* ---------- ③ 视频资产列表 ---------- */
+/* 表格：本页列多，压缩内边距并允许表头折行（表头折行比整体横向溢出好读），
+   数值单元格仍强制单行（.nowrap），避免 "18 / MB" 这种被拆开的读数 */
+.sub-tblwrap{overflow-x:auto;overscroll-behavior-x:contain;}
+.sub-tblwrap table.tbl{min-width:660px;}
+.sub-tblwrap table.tbl thead th{white-space:normal;padding:9px 8px;}
+.sub-tblwrap table.tbl tbody td{padding:10px 8px;}
+.sub-tblwrap table.tbl td.nowrap,.sub-tblwrap table.tbl th.nowrap{white-space:nowrap;}
+table.tbl tbody tr.on{background:var(--info-bg);}
+.sub-pickrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.sub-pick{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--ink);cursor:pointer;}
+.sub-pick input[type=radio]{width:16px;height:16px;height:16px;padding:0;accent-color:var(--brand);cursor:pointer;}
+.sub-name{font-weight:600;color:var(--ink);word-break:break-all;}
+.sub-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
+
+/* 二次确认（删除 / 取消）：虚线告警块，与卡片内联（沿用 config.css 的视觉语言） */
+.sub-confirm{
+  margin-top:12px;padding:12px 14px;border-radius:var(--r-lg);
+  border:1px dashed rgba(255,153,0,.55);background:var(--warn-bg);
+}
+.sub-confirm .h{font-size:13px;font-weight:600;color:var(--warn-ink);}
+.sub-confirm .b{margin-top:6px;font-size:12.5px;line-height:1.7;color:var(--warn-ink);}
+.sub-confirm .acts{display:flex;gap:8px;margin-top:11px;}
+
+/* ---------- ④ 参数表单 ---------- */
+.sub-form{display:flex;flex-direction:column;gap:16px;}
+.sub-field{display:flex;flex-direction:column;gap:6px;}
+.sub-label{font-size:12px;font-weight:600;color:var(--ink-2);}
+.sub-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+
+/* 单选芯片组（严格度 / 报告语言）：与 .btn 同族，仅补选中态 */
+.sub-radios{display:flex;gap:8px;flex-wrap:wrap;}
+.sub-radios button.on{border-color:rgba(10,89,247,.45);background:var(--info-bg);color:var(--brand);font-weight:600;}
+
+/* 模式二选一：整块可点，选中态同时改边框、底色与勾选标记（不以颜色为唯一线索） */
+.sub-modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.sub-mode{
+  position:relative;display:flex;flex-direction:column;gap:6px;cursor:pointer;
+  padding:14px 16px 16px 42px;border:1px solid var(--line-3);border-radius:var(--r-lg);
+  background:var(--surface);
+}
+.sub-mode:hover{border-color:rgba(10,89,247,.35);}
+.sub-mode.on{border-color:rgba(10,89,247,.45);background:var(--info-bg);box-shadow:var(--sh-1);}
+.sub-mode input[type=radio]{
+  position:absolute;left:16px;top:17px;width:16px;height:16px;height:16px;padding:0;
+  accent-color:var(--brand);cursor:pointer;
+}
+.sub-mode-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.sub-mode-hd .t{font-size:13.5px;font-weight:600;color:var(--ink);}
+.sub-mode.on .sub-mode-hd .t{color:var(--brand);}
+.sub-mode .d{font-size:12px;line-height:1.65;color:var(--ink-3);}
+
+/* 提交区：左摘要 + 右按钮，摘要里写清"将提交什么" */
+.sub-foot{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding-top:14px;border-top:1px solid var(--line);
+}
+.sub-foot .hint{max-width:62ch;}
+
+/* ---------- ⑤ 失败块（错误码 + 服务端本地化原因 + 请求标识 + 直达动作） ---------- */
+.sub-err{margin-top:12px;padding:12px 14px;border-radius:var(--r-lg);
+  border:1px solid rgba(255,110,118,.4);background:var(--danger-bg);color:var(--danger-ink);}
+.sub-err .h{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;}
+.sub-err .b{margin-top:6px;font-size:12.5px;line-height:1.7;}
+.sub-err-code{margin-top:6px;font-size:11.5px;opacity:.85;word-break:break-all;}
+.sub-err .acts{display:flex;gap:8px;margin-top:11px;}
+
+/* ---------- ⑥ 进行中的任务 ---------- */
+.sub-active+.sub-active{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
+.sub-active-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.sub-active-hd .nm{font-size:13px;font-weight:600;color:var(--ink);word-break:break-all;}
+.sub-stages{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
+.sub-active .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+
+/* ---------- ⑦ 窄屏折行（桌面优先，仅防灾） ---------- */
+@media (max-width:1100px){
+  .sub-grid{grid-template-columns:1fr;}
+  .sub-aside{order:2;}
+  .sub-cols{grid-template-columns:1fr;}
+  .sub-modes{grid-template-columns:1fr;}
+}
+
+/* 016 并行分析：hidden 属性必须真正隐藏；.sub-field/.sub-cols 的 display 会覆盖 UA 规则 */
+.sub-field[hidden], .sub-cols[hidden], .seg[hidden] { display:none !important; }

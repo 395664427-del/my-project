@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/observation.schema.json",
+  "title": "LiveObservation",
+  "description": "边缘每秒产出的结构化观测（不含 ReID 向量，不落逐帧表）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ts", "camera_id", "subject_key", "class", "bbox", "active_primitives", "quality"],
+  "properties": {
+    "ts": {"type": "number", "description": "墙钟秒（PTS 映射后）"},
+    "camera_id": {"type": "string", "minLength": 1},
+    "subject_key": {"type": "string", "description": "相机内稳定目标键（track_id 或等价锚点）"},
+    "class": {"type": "string", "examples": ["person", "vehicle", "bicycle"]},
+    "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+             "description": "[x, y, w, h] 源像素坐标"},
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "speed_px_s": {"type": "number", "minimum": 0},
+        "heading_deg": {"type": "number", "minimum": -180, "maximum": 360}
+      }
+    },
+    "zone": {"type": ["string", "null"], "description": "当前所在区域 id（无则 null）"},
+    "active_primitives": {"type": "array", "items": {"type": "string", "pattern": "^P\\d{2}$"}},
+    "quality": {"type": "number", "minimum": 0, "maximum": 1,
+                "description": "模糊/遮挡/过小的综合质量分"},
+    "attrs": {"type": "object", "description": "可选属性（颜色/朝向/携带物），不得含生物特征向量"},
+    "clock_untrusted": {"type": "boolean", "default": false,
+                        "description": "NTP 偏差 >1s 时为 true，下游不得用于跨事件时序关联"}
+  }
+}

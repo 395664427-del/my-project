@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[]; page.on('console',m=>{const t=m.text();if(t.includes('error')||t.includes('失败'))errs.push(t.slice(0,120));});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&speed=8',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(5000);
+await page.evaluate(()=>window.__PARIS__.runtime.audio?.setMuted?.(true));
+await page.waitForTimeout(26000);
+const st=await page.evaluate(()=>({s:window.__PARIS__.getState(), ev:!!document.querySelector('#evImg')?.getAttribute('src'), msgs:document.querySelectorAll('.msg').length}));
+console.log('CLASH',JSON.stringify(st).slice(0,300));
+await page.screenshot({path:'/tmp/final_clash.png',timeout:10000}).catch(e=>console.log('SHOT1',String(e).slice(0,60)));
+const rep=await page.evaluate(async()=>{const a=window.__PARIS__.runtime.agent;const p=await a.generateReport();window.__PARIS__.ui.openReport();return {html:(p?.html||'').length,ev:p?.evidenceCount};});
+console.log('REP',JSON.stringify(rep));
+await page.waitForTimeout(1500);
+await page.screenshot({path:'/tmp/final_report.png',timeout:10000}).catch(e=>console.log('SHOT2',String(e).slice(0,60)));
+console.log('ERRS',JSON.stringify(errs.slice(0,4)));
+await browser.close();

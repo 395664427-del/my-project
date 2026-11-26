@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>勘查案卷 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="runs">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="page-head">
+      <h1>勘查案卷</h1>
+      <span class="sub">对话勘查、生产作业与历史任务共用同一本账 · run 是唯一主体，task 只是作业句柄</span>
+      <span class="spacer"></span>
+      <a class="btn primary" href="submit.html"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>新建勘查</a>
+    </div>
+
+    <div class="filter-bar">
+      <div class="seg" data-filter="run-kind">
+        <button class="on" data-val="all">全部</button>
+        <button data-val="single">单视频</button>
+        <button data-val="multi">多视频</button>
+        <button data-val="legacy">历史任务 · 只读</button>
+      </div>
+      <select><option>场景包：全部</option><option>traffic</option><option>flow_stats</option><option>rail_intrusion</option><option>station_congestion</option><option>film_build</option></select>
+      <select><option>全部时间</option><option>近 7 天</option><option>近 30 天</option></select>
+      <span class="grow"></span>
+      <input class="filter-search" placeholder="检索问题 / 视频 / run id">
+    </div>
+
+    <div class="card">
+      <table class="run-table">
+        <thead>
+          <tr>
+            <th>状态</th><th>运行 / 视频</th><th>投入度 · 场景</th><th>结论摘要</th>
+            <th>覆盖</th><th>成本</th><th>耗时</th><th>开始时间</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-kind="single" onclick="location.href='workbench.html'">
+            <td><span class="status-cell"><span class="dot run"></span><span class="pill blue">取证中</span></span></td>
+            <td>
+              <div class="r-title">路口到底有没有追尾事故？</div>
+              <div class="r-sub"><span class="mono-chip">inv_e25b1e64</span>jilin_tonghua_rear_end.mp4 · 42.58s</div>
+            </td>
+            <td><span class="pill blue">High</span><div class="r-sub">road_traffic</div></td>
+            <td><div class="r-sum">已确认 2 处接触（4.33s / 17.5s），第 3 处复核中</div></td>
+            <td><div class="cov-bar" title="细看 46% · 仅索引 30% · 未查看 24%"><i class="fine" style="width:46%"></i><i class="idx" style="width:30%"></i><i class="gap" style="width:24%"></i></div><div class="r-sub num">46% 细看</div></td>
+            <td class="num">18 次调用</td>
+            <td class="num">4m12s</td>
+            <td class="num">今天 11:42</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="workbench.html">工作台</a></span></td>
+          </tr>
+          <tr data-kind="multi" onclick="location.href='multi.html'">
+            <td><span class="status-cell"><span class="dot warn"></span><span class="pill amber">部分验证</span></span></td>
+            <td>
+              <div class="r-title">跨机位案卷：白色 MPV 去了哪？</div>
+              <div class="r-sub"><span class="mono-chip">inv_a4c2e91f</span>3 路视频 · 路口 / 上游 / 环路</div>
+            </td>
+            <td><span class="pill blue">High</span> <span class="pill purple">3 路</span><div class="r-sub">多视频案卷</div></td>
+            <td><div class="r-sum">跨机位外观候选 2（非身份）· 统一时基已对齐 · C 路覆盖不足已声明</div></td>
+            <td><div class="cov-bar" title="三路加权：细看 42% · 仅索引 36% · 未查看 22%"><i class="fine" style="width:42%"></i><i class="idx" style="width:36%"></i><i class="gap" style="width:22%"></i></div><div class="r-sub num">42% 细看</div></td>
+            <td class="num">47 次调用</td>
+            <td class="num">12m06s</td>
+            <td class="num">今天 10:40</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="multi.html">工作台</a></span></td>
+          </tr>
+          <tr data-kind="single" onclick="location.href='workbench.html'">
+            <td><span class="status-cell"><span class="dot ok"></span><span class="pill green">已完成</span></span></td>
+            <td>
+              <div class="r-title">站台拥挤吗？乘客上得了车吗？</div>
+              <div class="r-sub"><span class="mono-chip">inv_db7e6160</span>station_platform_30min.mp4 · 30:00</div>
+            </td>
+            <td><span class="pill purple">Max</span><div class="r-sub">station_congestion</div></td>
+            <td><div class="r-sum">峰值占用 38 / 中位 25（估计值）；「上不了车」= unsure，门态证据不足</div></td>
+            <td><div class="cov-bar" title="细看 22% · 仅索引 78%"><i class="fine" style="width:22%"></i><i class="idx" style="width:78%"></i></div><div class="r-sub num">100% 覆盖</div></td>
+            <td class="num">41 次调用</td>
+            <td class="num">20m48s</td>
+            <td class="num">今天 09:15</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="workbench.html">工作台</a></span></td>
+          </tr>
+          <tr data-kind="single" onclick="location.href='workbench.html'">
+            <td><span class="status-cell"><span class="dot ok"></span><span class="pill green">已完成</span></span></td>
+            <td>
+              <div class="r-title">道口交通流统计</div>
+              <div class="r-sub"><span class="mono-chip">run_a3f2c8d1</span><span class="mono-chip">task_8f3a2b9c</span>crossing_184s.mp4</div>
+            </td>
+            <td><span class="pill grey">Medium</span><div class="r-sub">flow_stats</div></td>
+            <td><div class="r-sum">371 车辆轨迹 / 132 行人轨迹（台账口径，不是精确数量）</div></td>
+            <td><div class="cov-bar" title="确定性管线全片扫描"><i class="fine" style="width:100%"></i></div><div class="r-sub num">100% 覆盖</div></td>
+            <td class="num">3 次调用</td>
+            <td class="num">4m42s</td>
+            <td class="num">昨天 16:20</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="workbench.html">工作台</a></span></td>
+          </tr>
+          <tr data-kind="single" onclick="location.href='workbench.html'">
+            <td><span class="status-cell"><span class="dot ok"></span><span class="pill green">已完成</span></span></td>
+            <td>
+              <div class="r-title">铁路轨道侵入巡检</div>
+              <div class="r-sub"><span class="mono-chip">run_b7e9d0c3</span><span class="mono-chip">task_2c91f4a8</span>rail_side_19s.mp4</div>
+            </td>
+            <td><span class="pill grey">Medium</span><div class="r-sub">rail_intrusion</div></td>
+            <td><div class="r-sum">7 起侵入（最长滞留 17.5s）；列车信号被裁决否决（镜头晃动误报）</div></td>
+            <td><div class="cov-bar"><i class="fine" style="width:100%"></i></div><div class="r-sub num">100% 覆盖</div></td>
+            <td class="num">5 次调用</td>
+            <td class="num">1m20s</td>
+            <td class="num">昨天 14:05</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="workbench.html">工作台</a></span></td>
+          </tr>
+          <tr data-kind="single" onclick="location.href='workbench.html'">
+            <td><span class="status-cell"><span class="dot warn"></span><span class="pill amber">有降级</span></span></td>
+            <td>
+              <div class="r-title">走廊里有没有发生暴力事件？</div>
+              <div class="r-sub"><span class="mono-chip">inv_9beb3d77</span>corridor_162s.mp4 · 2:42</div>
+            </td>
+            <td><span class="pill blue">High</span><div class="r-sub">indoor</div></td>
+            <td><div class="r-sum"><span class="pill amber">部分验证</span> 其余命题未通过独立复核，结论并列保留</div></td>
+            <td><div class="cov-bar" title="细看 55% · 仅索引 31% · 未查看 14%"><i class="fine" style="width:55%"></i><i class="idx" style="width:31%"></i><i class="gap" style="width:14%"></i></div><div class="r-sub num">55% 细看</div></td>
+            <td class="num">32 次调用</td>
+            <td class="num">7m16s</td>
+            <td class="num">11-20 22:41</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="workbench.html">工作台</a></span></td>
+          </tr>
+          <tr data-kind="single" onclick="location.href='report.html'">
+            <td><span class="status-cell"><span class="dot ok"></span><span class="pill green">已完成</span></span></td>
+            <td>
+              <div class="r-title">电影叙事索引 · 小城之春 (1948)</div>
+              <div class="r-sub"><span class="mono-chip">run_f1c2e3a4</span><span class="mono-chip">task_film_xcw</span>92min</div>
+            </td>
+            <td><span class="pill purple">Max</span><div class="r-sub">film_build</div></td>
+            <td><div class="r-sum">229 镜头 / 177 场景 / 8 角色 / 9 幕 · 关系边证据率 100%</div></td>
+            <td><div class="cov-bar"><i class="fine" style="width:100%"></i></div><div class="r-sub num">100% 覆盖</div></td>
+            <td class="num">429k token</td>
+            <td class="num">5m56s</td>
+            <td class="num">11-18 10:02</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">报告</a></span></td>
+          </tr>
+          <tr data-kind="legacy" class="legacy-row">
+            <td><span class="status-cell"><span class="dot ok"></span><span class="pill legacy">历史 · 只读</span></span></td>
+            <td>
+              <div class="r-title">交通事故分析（改版前直提）</div>
+              <div class="r-sub"><span class="mono-chip">task_57b0fc89</span>jilin_tonghua_rear_end.mp4</div>
+            </td>
+            <td><span class="pill legacy">—</span><div class="r-sub">traffic</div></td>
+            <td><div class="r-sum">报告仍然有效；没有 Agent 轨迹，不是对提问的回答</div></td>
+            <td><span class="r-sub">—</span></td>
+            <td class="num">5 次调用</td>
+            <td class="num">8m27s</td>
+            <td class="num">11-01 09:30</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">看报告</a></span></td>
+          </tr>
+          <tr data-kind="single" onclick="location.href='workbench.html'">
+            <td><span class="status-cell"><span class="dot bad"></span><span class="pill red">失败</span></span></td>
+            <td>
+              <div class="r-title">长视频全片深度推理</div>
+              <div class="r-sub"><span class="mono-chip">run_537338a5</span>jilin_loop_468s.mp4 · 7:48</div>
+            </td>
+            <td><span class="pill purple">Max</span><div class="r-sub">road_traffic</div></td>
+            <td><div class="r-sum">迭代触顶（36 轮）未完成；失败原因与已看窗口如实保留</div></td>
+            <td><div class="cov-bar" title="细看 18% · 未查看 82%"><i class="fine" style="width:18%"></i><i class="gap" style="width:82%"></i></div><div class="r-sub num">18% 细看</div></td>
+            <td class="num">64 次调用</td>
+            <td class="num">25m00s</td>
+            <td class="num">11-19 15:12</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="workbench.html">看原因</a></span></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="pager" style="display:flex;align-items:center;padding:12px 16px;">
+        <span class="hint" id="runs-count">显示 1–9 条，共 25 条</span>
+        <span class="spacer"></span>
+        <span class="pages" style="display:flex;gap:4px;"><span class="on" style="width:26px;height:26px;display:grid;place-items:center;">1</span><span style="width:26px;height:26px;display:grid;place-items:center;">2</span><span style="width:26px;height:26px;display:grid;place-items:center;">3</span></span>
+      </div>
+    </div>
+
+    <div class="empty hidden" id="runs-empty" data-filter-empty="run-kind"><div class="ico-wrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="strong">没有匹配的记录</div><div>调整筛选条件，或回到全部查看。</div></div>
+
+    <div class="notice dashed">
+      历史任务只读兼容：不回填、不改写历史（041 Trace 为 append-only 唯一事实源）。旧报告与事件仍可打开，
+      但会如实标注「无 Agent 轨迹」；新发起的分析一律进入会话，task 仅作为生产作业句柄出现在 run 之下。
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

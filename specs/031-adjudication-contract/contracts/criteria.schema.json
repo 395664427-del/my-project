@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/criteria.schema.json",
+  "title": "VerdictCriteria",
+  "description": "场景包声明的一份裁决判据。正例与反例都不得为空；缺反例即判据不完整（FR-005）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "criteria_id",
+    "version",
+    "subject_zh",
+    "subject_en",
+    "field",
+    "tier",
+    "positive",
+    "negative",
+    "counterfactual",
+    "quote_hint_zh",
+    "quote_hint_en"
+  ],
+  "properties": {
+    "criteria_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+      "description": "稳定标识，如 rail.train_presence"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "description": "语义化版本，如 2.0"
+    },
+    "subject_zh": { "type": "string", "minLength": 1 },
+    "subject_en": { "type": "string", "minLength": 1 },
+    "field": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "模型输出中的判定字段名，解析时使用"
+    },
+    "tier": { "enum": ["gate", "verdict", "narrative"] },
+    "positive": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/criterion" }
+    },
+    "negative": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/criterion" }
+    },
+    "counterfactual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "question_zh",
+        "question_en",
+        "yes_zh",
+        "yes_en",
+        "no_zh",
+        "no_en"
+      ],
+      "properties": {
+        "question_zh": { "type": "string", "minLength": 1 },
+        "question_en": { "type": "string", "minLength": 1 },
+        "yes_zh": { "type": "string", "minLength": 1 },
+        "yes_en": { "type": "string", "minLength": 1 },
+        "no_zh": { "type": "string", "minLength": 1 },
+        "no_en": { "type": "string", "minLength": 1 }
+      }
+    },
+    "quote_hint_zh": { "type": "string", "minLength": 1 },
+    "quote_hint_en": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "kind", "text_zh", "text_en"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[PN][0-9]{1,2}$",
+          "description": "P 开头为满足项，N 开头为排除项"
+        },
+        "kind": { "enum": ["positive", "negative"] },
+        "text_zh": { "type": "string", "minLength": 1 },
+        "text_en": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

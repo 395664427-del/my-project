@@ -1,0 +1,80 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "交通事故分析 Agent · 分析流程（P0-P6）",
+    "locale": "zh-CN",
+    "subtitle": "管线骨架确定、分支决策交给 Agent；便宜信号先行，结论必须带证据链",
+    "output": "docs/diagrams/agent-analysis-workflow.html",
+    "animation": "none",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "main-flow",
+        "label": "主链路：上传到交付",
+        "focus": ["upload", "p0", "p1", "p2", "p3", "measure", "p5", "handoff"],
+        "note": "从上传到标注视频+报告的完整主干。"
+      },
+      {
+        "id": "evidence-path",
+        "label": "零 token 证据通道",
+        "focus": ["diff", "measure", "p3"],
+        "note": "帧差与定量测量不花 token，却提供决定性证据。"
+      },
+      {
+        "id": "cost-guard",
+        "label": "成本护栏",
+        "focus": ["budget", "p1", "p2"],
+        "note": "超限自动降级重扫，降级如实写进报告。"
+      }
+    ]
+  },
+  "lanes": [
+    { "id": "inputs", "label": "输入" },
+    { "id": "pipeline", "label": "Agent 管线" },
+    { "id": "evidence", "label": "本地证据（零 token）" },
+    { "id": "delivery", "label": "交付" },
+    { "id": "budget", "label": "成本护栏", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "intake", "label": "体检+初筛", "fromCol": 0, "toCol": 1 },
+    { "id": "focus", "label": "聚焦+校验", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "handoff", "label": "验证+交付", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "groups": [
+    { "id": "free_signal", "label": "零 token 信号", "lane": "evidence", "fromCol": 1, "toCol": 1, "variant": "dashed" },
+    { "id": "cost_guard", "label": "预算护栏", "lane": "budget", "fromCol": 2, "toCol": 2, "variant": "security" }
+  ],
+  "mainPath": ["upload", "p0", "p1", "p2", "p3", "measure", "p5", "handoff"],
+  "nodes": [
+    { "id": "upload", "lane": "inputs", "col": 0, "type": "external", "label": "用户上传", "sublabel": "视频+要求", "width": 128 },
+    { "id": "p0", "lane": "pipeline", "col": 0, "type": "backend", "label": "P0 体检", "sublabel": "探测·定策略", "width": 128 },
+    { "id": "p1", "lane": "pipeline", "col": 1, "type": "backend", "label": "P1 广域初筛", "sublabel": "滑窗 V-sweep", "tag": "对照窗标定", "width": 128 },
+    { "id": "diff", "lane": "evidence", "col": 1, "type": "messagebus", "label": "帧差信号", "sublabel": "突变时刻定位", "width": 128 },
+    { "id": "p2", "lane": "pipeline", "col": 2, "type": "backend", "label": "P2 聚焦审问", "sublabel": "V-gap·12-15fps", "width": 128 },
+    { "id": "p3", "lane": "pipeline", "col": 3, "type": "backend", "label": "P3 连续性校验", "sublabel": "8fps 单次全程", "width": 128 },
+    { "id": "measure", "lane": "pipeline", "col": 4, "type": "database", "label": "P4 定量验证", "sublabel": "位移/间距曲线", "tag": "零token 本地测量", "width": 128 },
+    { "id": "p5", "lane": "pipeline", "col": 5, "type": "backend", "label": "P5 AR 标注", "sublabel": "框/轨迹/接触高亮", "width": 128 },
+    { "id": "handoff", "lane": "delivery", "col": 5, "type": "frontend", "label": "P6 报告交付", "sublabel": "标注视频+报告+JSON", "width": 148 },
+    { "id": "budget", "lane": "budget", "col": 2, "type": "security", "label": "预算断路器", "sublabel": "超限→降参重扫", "tag": "降级写入报告", "width": 128 }
+  ],
+  "edges": [
+    { "id": "e-up-p0", "from": "upload", "to": "p0", "variant": "default" },
+    { "id": "e-p0-p1", "from": "p0", "to": "p1", "label": "AnalysisPlan", "variant": "emphasis" },
+    { "id": "e-p0-diff", "from": "p0", "to": "diff", "label": "全片扫描", "variant": "dashed" },
+    { "id": "e-diff-p1", "from": "diff", "to": "p1", "label": "突变时刻" },
+    { "id": "e-p1-p2", "from": "p1", "to": "p2", "label": "候选事件", "variant": "emphasis" },
+    { "id": "e-p2-p3", "from": "p2", "to": "p3", "label": "升级复核", "variant": "emphasis" },
+    { "id": "e-p3-measure", "from": "p3", "to": "measure", "label": "疑似接触" },
+    { "id": "e-measure-p5", "from": "measure", "to": "p5", "label": "事件定型", "variant": "emphasis" },
+    { "id": "e-p5-handoff", "from": "p5", "to": "handoff", "label": "标注+JSON", "variant": "emphasis" },
+    { "id": "e-p2-budget", "from": "p2", "to": "budget", "label": "超限", "variant": "security", "role": "error" },
+    { "id": "e-budget-p1", "from": "budget", "to": "p1", "label": "降参重扫", "variant": "dashed", "role": "branch" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "设计原则", "items": ["管线骨架确定，分支决策交给 Agent", "便宜信号先行，砍 70-80% 模型调用", "结论必须带证据链（帧+测量+模型原话）"] },
+    { "dot": "rose", "title": "诚实降级", "items": ["预算超限自动降级并写入报告", "被否决的候选也附理由进报告", "检不出的困难样本建议人工复核"] },
+    { "dot": "emerald", "title": "定量兜底", "items": ["位移曲线区分冲击与平滑", "间隙归零即判定接触", "模型会看走眼，测量不会"] }
+  ]
+}

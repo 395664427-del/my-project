@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'] });
+const page=await browser.newPage({viewport:{width:1600,height:900}});
+const errs=[]; page.on('console',m=>{const t=m.text();if(t.includes('error')||t.includes('失败'))errs.push(t.slice(0,120));});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&speed=8',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(5000);
+await page.evaluate(()=>window.__PARIS__.runtime.audio?.setMuted?.(true));
+await page.waitForTimeout(58000);
+const r=await page.evaluate(()=>({state:window.__PARIS__.getState(), drawer:document.querySelector('#reportDrawer')?{hidden:document.querySelector('#reportDrawer').hidden,w:document.querySelector('#reportDrawer').getBoundingClientRect().width}:null, title:(document.querySelector('#rdFrame')?.srcdoc||'').match(/<title>([^<]*)<\/title>/)?.[1], ev:document.querySelectorAll('#evidenceList .ev, .evidence-item').length, msgs:document.querySelectorAll('.msg').length}));
+console.log('FINAL',JSON.stringify(r).slice(0,800));
+await page.screenshot({path:'/tmp/full_end.png',timeout:12000}).catch(e=>console.log('SHOTERR',String(e).slice(0,60)));
+console.log('ERRS',JSON.stringify(errs.slice(0,6)));
+await browser.close();

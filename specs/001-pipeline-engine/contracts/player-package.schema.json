@@ -1,0 +1,2074 @@
+{
+  "$defs": {
+    "AnalysisPlan": {
+      "additionalProperties": false,
+      "description": "分析策略：由素材档案推导出的执行参数（P0 决策点）。",
+      "properties": {
+        "window_s": {
+          "exclusiveMinimum": 0,
+          "title": "Window S",
+          "type": "number"
+        },
+        "stride_s": {
+          "exclusiveMinimum": 0,
+          "title": "Stride S",
+          "type": "number"
+        },
+        "fps": {
+          "exclusiveMinimum": 0,
+          "title": "Fps",
+          "type": "integer"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "two_pass": {
+          "default": false,
+          "title": "Two Pass",
+          "type": "boolean"
+        },
+        "upscale_factor": {
+          "default": 1.0,
+          "minimum": 1.0,
+          "title": "Upscale Factor",
+          "type": "number"
+        },
+        "budget_calls_est": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Budget Calls Est",
+          "type": "integer"
+        },
+        "stages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "rationale": {
+          "default": "",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "scene_profile": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SceneProfile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "window_s",
+        "stride_s",
+        "fps",
+        "width"
+      ],
+      "title": "AnalysisPlan",
+      "type": "object"
+    },
+    "CalibrationStatus": {
+      "enum": [
+        "uncalibrated",
+        "valid",
+        "invalid"
+      ],
+      "title": "CalibrationStatus",
+      "type": "string"
+    },
+    "CameraMode": {
+      "enum": [
+        "fixed",
+        "dashcam",
+        "ptz",
+        "drone",
+        "handheld",
+        "unknown"
+      ],
+      "title": "CameraMode",
+      "type": "string"
+    },
+    "Candidate": {
+      "additionalProperties": false,
+      "description": "待查时刻/区间（由免费信号或模型初筛产出）。",
+      "properties": {
+        "t_start": {
+          "minimum": 0.0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0.0,
+          "title": "T End",
+          "type": "number"
+        },
+        "source": {
+          "$ref": "#/$defs/CandidateSource"
+        },
+        "dynamics": {
+          "default": "",
+          "title": "Dynamics",
+          "type": "string"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decision"
+        },
+        "reject_reason": {
+          "default": "",
+          "title": "Reject Reason",
+          "type": "string"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GapTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LadderLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "artifact_suspected": {
+          "default": false,
+          "title": "Artifact Suspected",
+          "type": "boolean"
+        },
+        "motion_strength": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Motion Strength",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "source"
+      ],
+      "title": "Candidate",
+      "type": "object"
+    },
+    "CandidateSource": {
+      "description": "候选的来源。免费信号来源的候选**不带定性**（宪法 Principle II）。",
+      "enum": [
+        "free_signal",
+        "model_sweep",
+        "second_pass",
+        "triage"
+      ],
+      "title": "CandidateSource",
+      "type": "string"
+    },
+    "ConfirmationState": {
+      "enum": [
+        "suspected",
+        "confirmed"
+      ],
+      "title": "ConfirmationState",
+      "type": "string"
+    },
+    "ControlWindowResult": {
+      "additionalProperties": false,
+      "description": "对照窗结果与由此标定的假阳率基线（宪法 Principle VI）。",
+      "properties": {
+        "windows": {
+          "items": {
+            "$ref": "#/$defs/Window"
+          },
+          "title": "Windows",
+          "type": "array"
+        },
+        "false_positive_baseline": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "False Positive Baseline",
+          "type": "number"
+        },
+        "positive_control_passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Positive Control Passed"
+        },
+        "positive_control_note": {
+          "default": "",
+          "title": "Positive Control Note",
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "title": "ControlWindowResult",
+      "type": "object"
+    },
+    "DayNight": {
+      "enum": [
+        "day",
+        "night",
+        "dusk",
+        "unknown"
+      ],
+      "title": "DayNight",
+      "type": "string"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "description": "定型后的事件（schema 对齐设计文档 §6.1 并补充双语与疑似语义）。",
+      "properties": {
+        "schema_version": {
+          "default": "3.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "video_id": {
+          "title": "Video Id",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/EventType"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "label": {
+          "$ref": "#/$defs/EventLabel"
+        },
+        "t_start": {
+          "minimum": 0.0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0.0,
+          "title": "T End",
+          "type": "number"
+        },
+        "t_contact_est": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T Contact Est"
+        },
+        "entities": {
+          "items": {},
+          "title": "Entities",
+          "type": "array"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "perception": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PerceptionSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "rationale": {
+          "default": "",
+          "title": "Rationale",
+          "type": "string"
+        },
+        "human_review": {
+          "default": true,
+          "title": "Human Review",
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/ConfirmationState",
+          "default": "suspected"
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GapTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reached_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LadderLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name_zh": {
+          "default": "",
+          "title": "Name Zh",
+          "type": "string"
+        },
+        "name_en": {
+          "default": "",
+          "title": "Name En",
+          "type": "string"
+        },
+        "guidance_zh": {
+          "default": "",
+          "title": "Guidance Zh",
+          "type": "string"
+        },
+        "guidance_en": {
+          "default": "",
+          "title": "Guidance En",
+          "type": "string"
+        },
+        "surroundings_zh": {
+          "default": "",
+          "title": "Surroundings Zh",
+          "type": "string"
+        },
+        "surroundings_en": {
+          "default": "",
+          "title": "Surroundings En",
+          "type": "string"
+        },
+        "observation_zh": {
+          "default": "",
+          "title": "Observation Zh",
+          "type": "string"
+        },
+        "observation_en": {
+          "default": "",
+          "title": "Observation En",
+          "type": "string"
+        },
+        "source_zh": {
+          "default": "",
+          "title": "Source Zh",
+          "type": "string"
+        },
+        "source_en": {
+          "default": "",
+          "title": "Source En",
+          "type": "string"
+        },
+        "category_zh": {
+          "default": "",
+          "title": "Category Zh",
+          "type": "string"
+        },
+        "category_en": {
+          "default": "",
+          "title": "Category En",
+          "type": "string"
+        },
+        "category_code": {
+          "default": "",
+          "title": "Category Code",
+          "type": "string"
+        },
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "contradictions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Contradictions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "event_id",
+        "video_id",
+        "type",
+        "severity",
+        "label",
+        "t_start",
+        "t_end"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "EventLabel": {
+      "description": "两级标签（宪法「评测契约」）：事件 vs 险情，分开算指标。",
+      "enum": [
+        "event",
+        "near_miss"
+      ],
+      "title": "EventLabel",
+      "type": "string"
+    },
+    "EventType": {
+      "enum": [
+        "collision",
+        "scratch",
+        "near_miss",
+        "abnormal_stop"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "证据链三元组：帧区间 + 测量值 + 模型原话。\n\n三元组是事件进入报告正文的准入条件（宪法 Principle I）。",
+      "properties": {
+        "frames": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Frames",
+          "type": "array"
+        },
+        "measurement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Measurement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_quotes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Model Quotes",
+          "type": "array"
+        }
+      },
+      "title": "Evidence",
+      "type": "object"
+    },
+    "GapTrigger": {
+      "description": "升级触发器：什么信号触发升档、升到哪档（设计文档 §2.3 表）。",
+      "enum": [
+        "signal_disagreement",
+        "low_confidence",
+        "parse_failed",
+        "entity_unclear",
+        "gap_approaching_zero",
+        "motion_spike",
+        "overlap_ambiguity",
+        "small_target_crowded",
+        "artifact_suspected",
+        "user_strictness"
+      ],
+      "title": "GapTrigger",
+      "type": "string"
+    },
+    "InvalidReason": {
+      "enum": [
+        "identity_not_distinct",
+        "scale_jump",
+        "insufficient_track_coverage",
+        "gap_scan_degenerate",
+        "calibration_missing",
+        "camera_motion_uncompensated",
+        "model_unavailable",
+        "budget_skipped"
+      ],
+      "title": "InvalidReason",
+      "type": "string"
+    },
+    "LadderLevel": {
+      "description": "成本有序注意力阶梯（宪法 Principle III）。升级必须逐级，不得跳档。",
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3a",
+        "L3b",
+        "L3c",
+        "L4"
+      ],
+      "title": "LadderLevel",
+      "type": "string"
+    },
+    "LayerState": {
+      "description": "一层证据的诚实状态。",
+      "enum": [
+        "measured",
+        "pending",
+        "skipped",
+        "failed",
+        "sample"
+      ],
+      "title": "LayerState",
+      "type": "string"
+    },
+    "LayerStatus": {
+      "additionalProperties": false,
+      "description": "单层状态 + 说明（说明里写清\"为什么没有数据\"）。",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/LayerState"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "LayerStatus",
+      "type": "object"
+    },
+    "LensType": {
+      "enum": [
+        "pinhole",
+        "fisheye",
+        "unknown"
+      ],
+      "title": "LensType",
+      "type": "string"
+    },
+    "Measurement": {
+      "additionalProperties": false,
+      "description": "L4 定量测量结果——不依赖模型口供的硬数据。\n\nhazard 链路复用本模型承载 L1 小模型轨迹指标；`method=smallmodel_track` 时\n`verdict` 只是\"险情\"语义，**不是** L4 碰撞收口。`metrics` 保存结构化指标，\n报告据此生成表格，避免把整段 JSON 塞进正文。",
+      "properties": {
+        "method": {
+          "description": "phase_correlate | template_match | gap_scan | smallmodel_track",
+          "title": "Method",
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/MeasurementVerdict"
+        },
+        "dx_series": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Dx Series",
+          "type": "array"
+        },
+        "gap_series": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Gap Series",
+          "type": "array"
+        },
+        "gap_px_end": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Px End"
+        },
+        "gap_px_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Px Min"
+        },
+        "impact_detected": {
+          "default": false,
+          "title": "Impact Detected",
+          "type": "boolean"
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "notes": {
+          "default": "",
+          "title": "Notes",
+          "type": "string"
+        },
+        "engine": {
+          "default": "",
+          "title": "Engine",
+          "type": "string"
+        },
+        "trigger": {
+          "default": "",
+          "title": "Trigger",
+          "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Metrics",
+          "type": "object"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewTrace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "validity": {
+          "$ref": "#/$defs/MeasurementValidity",
+          "default": "unknown"
+        },
+        "invalid_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InvalidReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "track_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        },
+        "pair_labels": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Pair Labels",
+          "type": "array"
+        },
+        "track_motion": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Track Motion",
+          "type": "array"
+        },
+        "metric_gap_min_m": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric Gap Min M"
+        },
+        "metric_gap_end_m": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric Gap End M"
+        },
+        "ttc_min_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttc Min S"
+        },
+        "pet_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pet S"
+        },
+        "metric_valid": {
+          "default": false,
+          "title": "Metric Valid",
+          "type": "boolean"
+        },
+        "track_coverage": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Coverage"
+        },
+        "identity_distinct": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Identity Distinct"
+        },
+        "post_impact_cue": {
+          "items": {
+            "$ref": "#/$defs/PostImpactCue"
+          },
+          "title": "Post Impact Cue",
+          "type": "array"
+        },
+        "impact_kind": {
+          "default": "",
+          "title": "Impact Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "verdict"
+      ],
+      "title": "Measurement",
+      "type": "object"
+    },
+    "MeasurementValidity": {
+      "description": "测量有效性（008）。`UNKNOWN` 用于旧产物与感知未运行。",
+      "enum": [
+        "valid",
+        "invalid",
+        "unknown"
+      ],
+      "title": "MeasurementValidity",
+      "type": "string"
+    },
+    "MeasurementVerdict": {
+      "description": "L4 测量的物理判据结论（宪法 Principle I 的收口依据）。\n\n`INVALID` 是 008 的新增值：它只表示\"这次测量不能用于定性\"，**不表示没有碰撞**。\n旧事件不含该值；读取器不得把未知值映射为 `NORMAL`（宪法 Principle V）。",
+      "enum": [
+        "collision",
+        "near_miss",
+        "normal",
+        "invalid"
+      ],
+      "title": "MeasurementVerdict",
+      "type": "string"
+    },
+    "PackageBoxTrack": {
+      "additionalProperties": false,
+      "description": "一个目标的逐帧框轨迹——来自 L4 模板匹配跟踪，**不是检测器产物**\n（宪法 Principle III）。\n\n浏览器端 HUD 必须用与本模型相同的取框规则\n`idx = round((t - t0_s) * fps)`，才能与 P5 烧录进标注视频的框**逐帧一致**\n（FR-024：帧上叠加信息与播放器一致）。",
+      "properties": {
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "t0_s": {
+          "description": "第 0 个框的绝对时刻",
+          "minimum": 0.0,
+          "title": "T0 S",
+          "type": "number"
+        },
+        "fps": {
+          "exclusiveMinimum": 0.0,
+          "title": "Fps",
+          "type": "number"
+        },
+        "boxes": {
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Boxes",
+          "type": "array"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Id"
+        },
+        "class": {
+          "default": "",
+          "title": "Class",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quality"
+        },
+        "space": {
+          "default": "measurement",
+          "description": "坐标空间：source = 源视频像素（可直接绘制）；measurement/缺省 = 测量工作帧坐标，不得直接叠加到原视频",
+          "title": "Space",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "t0_s",
+        "fps"
+      ],
+      "title": "PackageBoxTrack",
+      "type": "object"
+    },
+    "PackageBudget": {
+      "additionalProperties": false,
+      "description": "预算与降级链（**没有视频时刻**，因此只进参数/成本位置，不进时间轴）。",
+      "properties": {
+        "calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Calls",
+          "type": "integer"
+        },
+        "calls_budget": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Calls Budget",
+          "type": "integer"
+        },
+        "input_tokens": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "token_budget": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Token Budget",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        },
+        "cached_windows": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Cached Windows",
+          "type": "integer"
+        },
+        "degradations": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Degradations",
+          "type": "array"
+        },
+        "skipped_stages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skipped Stages",
+          "type": "array"
+        },
+        "exhausted": {
+          "default": false,
+          "title": "Exhausted",
+          "type": "boolean"
+        },
+        "floor_applied": {
+          "default": false,
+          "title": "Floor Applied",
+          "type": "boolean"
+        },
+        "floor_note": {
+          "default": "",
+          "title": "Floor Note",
+          "type": "string"
+        }
+      },
+      "title": "PackageBudget",
+      "type": "object"
+    },
+    "PackageKeptFrames": {
+      "additionalProperties": false,
+      "description": "SSIM 去冗后的保留帧集（逐帧视图要标注\"哪些帧没进模型视野\"）。",
+      "properties": {
+        "indices": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Indices",
+          "type": "array"
+        },
+        "dropped_count": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Dropped Count",
+          "type": "integer"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "title": "PackageKeptFrames",
+      "type": "object"
+    },
+    "PackageMeasurement": {
+      "additionalProperties": false,
+      "description": "一个候选的定量测量（含**未定型候选**的测量——险情也要能给人看曲线）。\n\n与 `Event.evidence.measurement` 的关系：事件里的测量是\"进报告的那一份\"，\n这里的是\"这次运行算出来的全部测量\"，因此被 reject 的候选也可能有曲线。",
+      "properties": {
+        "t_start": {
+          "minimum": 0.0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0.0,
+          "title": "T End",
+          "type": "number"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeasurementVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "impact_detected": {
+          "default": false,
+          "title": "Impact Detected",
+          "type": "boolean"
+        },
+        "gap_px_end": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Px End"
+        },
+        "gap_px_min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Px Min"
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "available": {
+          "default": true,
+          "title": "Available",
+          "type": "boolean"
+        },
+        "measurement_fps": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Measurement Fps",
+          "type": "number"
+        },
+        "event_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Id"
+        },
+        "gap_series": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignalSeries"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dx_series": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignalSeries"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "box_tracks": {
+          "items": {
+            "$ref": "#/$defs/PackageBoxTrack"
+          },
+          "title": "Box Tracks",
+          "type": "array"
+        },
+        "notes": {
+          "default": "",
+          "title": "Notes",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end",
+        "method"
+      ],
+      "title": "PackageMeasurement",
+      "type": "object"
+    },
+    "PackagePerception": {
+      "additionalProperties": false,
+      "description": "感知层（v1.1 加法）：场景/标定/轨迹/测量/模型引用。\n\n字段形状与 `perception.json` 对齐；播放器只需要每轨的框与质量，完整序列仍在\n`perception.json`。用 dict 承载是为了让旧前端忽略未知字段、新前端按需读取，\n避免每加一个感知字段就触发一次观影包契约破坏性变更。",
+      "properties": {
+        "scene": {
+          "additionalProperties": true,
+          "title": "Scene",
+          "type": "object"
+        },
+        "calibration": {
+          "additionalProperties": true,
+          "title": "Calibration",
+          "type": "object"
+        },
+        "tracks": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Tracks",
+          "type": "array"
+        },
+        "measurements": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Measurements",
+          "type": "array"
+        },
+        "model_refs": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Model Refs",
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "title": "PackagePerception",
+      "type": "object"
+    },
+    "PackageVideo": {
+      "additionalProperties": false,
+      "description": "播放器需要的视频客观事实（`duration_s` 一律等于 `n_frames / fps`）。",
+      "properties": {
+        "video_id": {
+          "title": "Video Id",
+          "type": "string"
+        },
+        "uri": {
+          "default": "",
+          "title": "Uri",
+          "type": "string"
+        },
+        "n_frames": {
+          "minimum": 1,
+          "title": "N Frames",
+          "type": "integer"
+        },
+        "fps": {
+          "exclusiveMinimum": 0,
+          "title": "Fps",
+          "type": "number"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "duration_s": {
+          "description": "= n_frames / fps，唯一时间基准",
+          "exclusiveMinimum": 0.0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "container_duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Container Duration S"
+        },
+        "duration_mismatch_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Mismatch S"
+        },
+        "capture_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Capture Time"
+        },
+        "location_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Text"
+        },
+        "has_audio": {
+          "default": false,
+          "title": "Has Audio",
+          "type": "boolean"
+        },
+        "black_frame_ratio": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Black Frame Ratio",
+          "type": "number"
+        },
+        "below_720p": {
+          "default": false,
+          "title": "Below 720P",
+          "type": "boolean"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "video_id",
+        "n_frames",
+        "fps",
+        "width",
+        "height",
+        "duration_s"
+      ],
+      "title": "PackageVideo",
+      "type": "object"
+    },
+    "PerceptionSummary": {
+      "additionalProperties": false,
+      "description": "事件级感知摘要（完整轨迹/序列在 `perception.json`，避免事件文件膨胀）。",
+      "properties": {
+        "scene_route_id": {
+          "default": "",
+          "title": "Scene Route Id",
+          "type": "string"
+        },
+        "camera_mode": {
+          "$ref": "#/$defs/CameraMode",
+          "default": "unknown"
+        },
+        "scene_type": {
+          "$ref": "#/$defs/SceneType",
+          "default": "unknown"
+        },
+        "calibration_status": {
+          "$ref": "#/$defs/CalibrationStatus",
+          "default": "uncalibrated"
+        },
+        "measurement_validity": {
+          "$ref": "#/$defs/MeasurementValidity",
+          "default": "unknown"
+        },
+        "invalid_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InvalidReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "track_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Track Ids",
+          "type": "array"
+        },
+        "gap_min_px": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Min Px"
+        },
+        "gap_min_m": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Min M"
+        },
+        "ttc_min_s": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttc Min S"
+        },
+        "post_impact_cue": {
+          "items": {
+            "$ref": "#/$defs/PostImpactCue"
+          },
+          "title": "Post Impact Cue",
+          "type": "array"
+        },
+        "perception_ref": {
+          "default": "",
+          "title": "Perception Ref",
+          "type": "string"
+        }
+      },
+      "title": "PerceptionSummary",
+      "type": "object"
+    },
+    "PostImpactCue": {
+      "description": "碰撞后证据。空数组不得 confirmed collision（event v3 §3.1）。",
+      "enum": [
+        "deceleration",
+        "yaw_change",
+        "fall_aspect",
+        "stop",
+        "debris",
+        "sustained_contact",
+        "loss_of_control"
+      ],
+      "title": "PostImpactCue",
+      "type": "string"
+    },
+    "ReviewTrace": {
+      "additionalProperties": false,
+      "description": "大模型复核的可追溯字段（hazard 链路）。\n\n与 `Measurement` 放在一起，是因为它们回答同一个问题：这个事件凭什么被采信。\n旧产物没有这些字段时全部为空，报告渲染必须回退到 notes/原话解析，不能编造。",
+      "properties": {
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        },
+        "prompt_version": {
+          "default": "",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "verdict": {
+          "default": "",
+          "title": "Verdict",
+          "type": "string"
+        },
+        "severity": {
+          "default": "",
+          "title": "Severity",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "latency_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latency S"
+        },
+        "input_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Tokens"
+        },
+        "output_tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Tokens"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "error": {
+          "default": "",
+          "title": "Error",
+          "type": "string"
+        }
+      },
+      "title": "ReviewTrace",
+      "type": "object"
+    },
+    "RunStats": {
+      "additionalProperties": false,
+      "description": "运行级统计（可观测性：FR-049）。",
+      "properties": {
+        "stage_durations_s": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Stage Durations S",
+          "type": "object"
+        },
+        "total_duration_s": {
+          "default": 0.0,
+          "title": "Total Duration S",
+          "type": "number"
+        },
+        "end_to_end_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End To End S"
+        },
+        "prompt_versions_used": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Prompt Versions Used",
+          "type": "array"
+        },
+        "models_used": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Models Used",
+          "type": "array"
+        },
+        "l0_first_call_delta_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "L0 First Call Delta S"
+        }
+      },
+      "title": "RunStats",
+      "type": "object"
+    },
+    "SceneProfile": {
+      "additionalProperties": false,
+      "description": "一次运行的场景路由结果。",
+      "properties": {
+        "route_id": {
+          "minLength": 1,
+          "title": "Route Id",
+          "type": "string"
+        },
+        "camera_mode": {
+          "$ref": "#/$defs/CameraMode"
+        },
+        "scene_type": {
+          "$ref": "#/$defs/SceneType"
+        },
+        "day_night": {
+          "$ref": "#/$defs/DayNight",
+          "default": "unknown"
+        },
+        "lens": {
+          "$ref": "#/$defs/LensType",
+          "default": "unknown"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "calibration_status": {
+          "$ref": "#/$defs/CalibrationStatus",
+          "default": "uncalibrated"
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "degraded": {
+          "default": false,
+          "title": "Degraded",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/SceneSource",
+          "default": "auto"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "route_id",
+        "camera_mode",
+        "scene_type",
+        "width",
+        "height"
+      ],
+      "title": "SceneProfile",
+      "type": "object"
+    },
+    "SceneSource": {
+      "enum": [
+        "auto",
+        "cli",
+        "pack_default"
+      ],
+      "title": "SceneSource",
+      "type": "string"
+    },
+    "SceneType": {
+      "enum": [
+        "intersection",
+        "highway",
+        "tunnel",
+        "parking",
+        "other",
+        "unknown"
+      ],
+      "title": "SceneType",
+      "type": "string"
+    },
+    "SeriesEnvelope": {
+      "additionalProperties": false,
+      "description": "降采样包络：每个时间桶的 min / max 对。\n\n为什么是 min/max 而不是平均值：事故型突变**就是尖峰**，取平均会把尖峰抹平——\n而尖峰恰恰是逐帧视图唯一要给人看的东西。包络保住尖峰，代价是丢掉桶内的分布细节，\n这个代价在界面上必须**写明**（`SignalSeries.downsampled`）。",
+      "properties": {
+        "bucket_s": {
+          "description": "每个桶覆盖的时长（秒）",
+          "exclusiveMinimum": 0.0,
+          "title": "Bucket S",
+          "type": "number"
+        },
+        "min": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Min",
+          "type": "array"
+        },
+        "max": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Max",
+          "type": "array"
+        }
+      },
+      "required": [
+        "bucket_s"
+      ],
+      "title": "SeriesEnvelope",
+      "type": "object"
+    },
+    "Severity": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "SignalSeries": {
+      "additionalProperties": false,
+      "description": "一条**随时间**的信号曲线（逐点值，或降采样后的包络）。\n\n逐帧视图要画曲线、要读数，所以序列本身是产物的一部分；但一条 10 分钟 30fps 的\n视频有 18000 个点，直接进 JSON 既大又无用（屏幕上只有约 1000 像素宽）。因此约定：\n\n- `values` 是**原始逐点值**（点数不超过上限时给全量）；点数超限时 `values` 为空、\n  由 `envelope` 承载，且 `downsampled=True`；\n- 第 `i` 个点的绝对时刻严格等于 `t_start_s + i * t_step_s`；\n- `n_points` **永远是原始点数**（不随降采样失真）；\n- `downsampled=True` 时界面必须标注「包络显示（min/max 分桶）」，\n  不得让人误以为看到的是逐帧原值（宪法 Principle V：让步要声张）。",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "title": "Unit",
+          "type": "string"
+        },
+        "t_start_s": {
+          "default": 0.0,
+          "description": "第 0 个点的绝对时刻",
+          "minimum": 0.0,
+          "title": "T Start S",
+          "type": "number"
+        },
+        "t_step_s": {
+          "description": "相邻点的时间步长（秒）",
+          "exclusiveMinimum": 0.0,
+          "title": "T Step S",
+          "type": "number"
+        },
+        "values": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "envelope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeriesEnvelope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "n_points": {
+          "default": 0,
+          "description": "原始点数（降采样前）",
+          "minimum": 0,
+          "title": "N Points",
+          "type": "integer"
+        },
+        "downsampled": {
+          "default": false,
+          "title": "Downsampled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "t_step_s"
+      ],
+      "title": "SignalSeries",
+      "type": "object"
+    },
+    "SpikeMoment": {
+      "additionalProperties": false,
+      "description": "一个突变时刻（帧差类信号的输出单元）。",
+      "properties": {
+        "t_s": {
+          "description": "相对视频起点的秒数",
+          "minimum": 0.0,
+          "title": "T S",
+          "type": "number"
+        },
+        "frame_index": {
+          "minimum": 0,
+          "title": "Frame Index",
+          "type": "integer"
+        },
+        "strength": {
+          "description": "突变强度（越大越显著）",
+          "minimum": 0.0,
+          "title": "Strength",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t_s",
+        "frame_index",
+        "strength"
+      ],
+      "title": "SpikeMoment",
+      "type": "object"
+    },
+    "Window": {
+      "additionalProperties": false,
+      "description": "一次抽帧与模型调用的时间单元。",
+      "properties": {
+        "t_start": {
+          "minimum": 0.0,
+          "title": "T Start",
+          "type": "number"
+        },
+        "t_end": {
+          "exclusiveMinimum": 0.0,
+          "title": "T End",
+          "type": "number"
+        },
+        "kind": {
+          "$ref": "#/$defs/WindowKind",
+          "default": "miss"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verdict"
+        },
+        "parse_failed": {
+          "default": false,
+          "title": "Parse Failed",
+          "type": "boolean"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        },
+        "latency_s": {
+          "default": 0.0,
+          "title": "Latency S",
+          "type": "number"
+        },
+        "input_tokens": {
+          "default": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "default": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        },
+        "from_cache": {
+          "default": false,
+          "title": "From Cache",
+          "type": "boolean"
+        },
+        "fps": {
+          "default": 0,
+          "title": "Fps",
+          "type": "integer"
+        },
+        "prompt_version": {
+          "default": "",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "control_role": {
+          "default": "",
+          "title": "Control Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_start",
+        "t_end"
+      ],
+      "title": "Window",
+      "type": "object"
+    },
+    "WindowKind": {
+      "description": "窗口在初筛中的角色。",
+      "enum": [
+        "hit",
+        "miss",
+        "control"
+      ],
+      "title": "WindowKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "观影包契约 v1.1：一次运行的**时间轴证据**单一产物，供控制台播放器（播放+AR HUD / 逐帧审讯 / 扫描总览）直接消费。",
+  "properties": {
+    "package_version": {
+      "default": "1.1",
+      "title": "Package Version",
+      "type": "string"
+    },
+    "generated_at": {
+      "title": "Generated At",
+      "type": "string"
+    },
+    "scenario_pack": {
+      "default": "",
+      "title": "Scenario Pack",
+      "type": "string"
+    },
+    "lang": {
+      "default": "zh",
+      "title": "Lang",
+      "type": "string"
+    },
+    "annotation_space": {
+      "default": "measurement",
+      "description": "事件实体框的坐标空间：source = 源视频像素；measurement/缺省 = 旧产物的 640px 小模型工作帧坐标（前端需换算）",
+      "title": "Annotation Space",
+      "type": "string"
+    },
+    "video": {
+      "$ref": "#/$defs/PackageVideo"
+    },
+    "plan": {
+      "$ref": "#/$defs/AnalysisPlan"
+    },
+    "layers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LayerStatus"
+      },
+      "title": "Layers",
+      "type": "object"
+    },
+    "signals": {
+      "items": {
+        "$ref": "#/$defs/SignalSeries"
+      },
+      "title": "Signals",
+      "type": "array"
+    },
+    "spikes": {
+      "items": {
+        "$ref": "#/$defs/SpikeMoment"
+      },
+      "title": "Spikes",
+      "type": "array"
+    },
+    "kept_frames": {
+      "$ref": "#/$defs/PackageKeptFrames"
+    },
+    "windows": {
+      "items": {
+        "$ref": "#/$defs/Window"
+      },
+      "title": "Windows",
+      "type": "array"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/Candidate"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "measurements": {
+      "items": {
+        "$ref": "#/$defs/PackageMeasurement"
+      },
+      "title": "Measurements",
+      "type": "array"
+    },
+    "perception": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PackagePerception"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/Event"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "reportable_event_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reportable Event Ids",
+      "type": "array"
+    },
+    "non_reportable_event_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Non Reportable Event Ids",
+      "type": "array"
+    },
+    "control": {
+      "$ref": "#/$defs/ControlWindowResult"
+    },
+    "budget": {
+      "$ref": "#/$defs/PackageBudget"
+    },
+    "stats": {
+      "$ref": "#/$defs/RunStats"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "video",
+    "plan"
+  ],
+  "title": "Panoptes Player Package",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jiuwen-panoptes.local/schemas/player-package.schema.json",
+  "$comment": "本文件由 src/panoptes/models/player_package.py 生成，请勿手改；重新生成：python -m panoptes.contracts"
+}

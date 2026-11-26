@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error')||m.text().includes('CSP')||m.text().includes('Content Security'))errs.push(m.text().slice(0,200));});
+await page.goto('http://localhost:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(12000);
+console.log(JSON.stringify(await page.evaluate(()=>({s:window.__PARIS__?.getState?.(),using:window.__PARIS__?.scene?.getStats?.().usingGlb,size:window.__glbSize,overlays:[...document.querySelectorAll('.cam-ov')].filter(n=>!n.classList.contains('is-hidden')).length,errors:window.__PARIS__?.getState?.().errors})),null,1).slice(0,1200));
+console.log('ERR',errs.slice(0,6));
+await page.screenshot({path:'/tmp/18898_fixed.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

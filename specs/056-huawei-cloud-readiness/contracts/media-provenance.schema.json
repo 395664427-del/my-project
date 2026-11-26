@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes://056/contracts/media-provenance.schema.json",
+  "title": "MediaProvenance",
+  "description": "入库归一化溯源（056 FR-003/004/005/008，承接 047 US1 data-model 的 ingest_provenance 并扩展）。落位：videos.media_meta_json.provenance（叙事 blob，scene_guard 先例）+ videos 加法列（可查询字段，V36）+ timebases V25 加法列。原件对象不可变：videos.sha256 恒为原件哈希；归一化/分析副本哈希在各自 storage_objects 行（kind=normalized_video|analysis_video）。",
+  "type": "object",
+  "required": ["source_container", "remuxed", "remux_mode", "audio_status", "origin_sha256"],
+  "additionalProperties": false,
+  "properties": {
+    "source_container": {
+      "type": "string",
+      "description": "真实容器（ffprobe format_name），非扩展名；伪装 .mp4 的 MPEG-PS 必须记 mpeg"
+    },
+    "remuxed": {
+      "type": "boolean",
+      "description": "是否发生重封装/转码"
+    },
+    "remux_mode": {
+      "enum": ["none", "stream_copy_faststart", "transcode_h264_analysis_copy"],
+      "description": "无损 stream-copy+faststart（编码兼容时）/ H.264 yuv420p 转码分析副本（cv2 不兼容时）/ 无"
+    },
+    "audio_status": {
+      "enum": ["ok", "dropped_broken", "none"],
+      "description": "音轨状态：保留 / 损坏安全丢弃（必须声明）/ 无音轨"
+    },
+    "dropped_reason": {
+      "type": ["string", "null"],
+      "description": "弃音轨原因（如 broken_mp2_decode_error）；audio_status!=dropped_broken 时 null"
+    },
+    "origin_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "原件内容哈希（= videos.sha256，rel_path  swaps 后不变）"
+    },
+    "normalized_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "归一化产物哈希（storage_objects kind=normalized_video）；未归一化 null"
+    },
+    "analysis_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "转码分析副本哈希（kind=analysis_video）；未转码 null"
+    },
+    "timebase_id": {
+      "type": ["string", "null"],
+      "description": "V25 timebases 引用 tb_<16hex>；三源校准完成后写入"
+    },
+    "timebase_source": {
+      "enum": ["measured_packet_pts", "decoded_pts", "verified_cfr", "synthesized_fallback"],
+      "description": "时基来源（047 口径）；VFR/偏差>2% 必须 measured_packet_pts，禁线性估算"
+    },
+    "capability_gap": {
+      "type": ["string", "null"],
+      "description": "分析不兼容且未产副本时的双语原因码（FR-004：不得无声明地入库通过任务失败）；正常 null"
+    },
+    "ingest_error": {
+      "type": ["string", "null"],
+      "description": "入库失败原因码（双语）；成功 null"
+    }
+  }
+}

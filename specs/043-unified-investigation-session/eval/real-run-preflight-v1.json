@@ -1,0 +1,1321 @@
+{
+  "schema_version": "043-real-run-preflight@1",
+  "feature": "043-unified-investigation-session",
+  "task_id": "T005",
+  "created_at": "2026-11-16T14:46:15+08:00",
+  "status": "BLOCKED_APPROVAL_REQUIRED",
+  "purpose": "最小 REAL_RUN 成本预演。只用于再次批准前的成本、指纹、熔断和失败留分母评审；不是执行记录，不解除 T005 BLOCKED，不证明当前 parity、准确率、召回率或独立质量。",
+  "approval": {
+    "approved": false,
+    "may_run_now": false,
+    "approval_unit": "每个物理单元分别批准；8 单元全部关闭前置阻塞后才可声称覆盖 T005 最小矩阵",
+    "required_decisions": [
+      "确认只运行本文件的 8 个物理单元和 flow_stats 的 1 次确定性重跑，不自动追加整单元重试、补跑或最佳-of-N。",
+      "确认 traffic 当前源码在 <=60s 片段上的 P3 上限是 160 帧，与宪法/043 dense 契约的 90 帧叙事上限存在冲突；本预演不豁免该冲突，也不擅自改参数。",
+      "确认 film_build 先解决当前仓库无可复现幕标题执行入口的问题，并在免费结构预检通过后才允许首次卡片 VLM；否则该单元保持 BLOCKED，不得用 cards_ok=0 或旧 act_titles.json 冒充全量。",
+      "确认每单元使用新的输出目录和空缓存目录；历史缓存、历史语义产物和历史成本只作参考，不能回填为当前实测。",
+      "确认金额和单价保持 unknown；真实运行前若仍无价目表，不得产生金额估算或报价。",
+      "确认统一对话的必需工具与一次真实文件交付，缺任一动作即失败，不用确定性回退或第二次对话补齐成功。",
+      "确认实际模型快照、模型网关非敏感指纹、运行时包版本和完整源码 dirty-tree 指纹在执行前再次冻结；本文件 hash 不是后续运行的替代品。"
+    ]
+  },
+  "scope": {
+    "write_scope_exactly_one_file": "specs/043-unified-investigation-session/eval/real-run-preflight-v1.json",
+    "json_schema_required": false,
+    "production_code_changes": [],
+    "tasks_or_validation_changes": [],
+    "actions_performed": [
+      "只读当前非敏感源码、场景参数、历史验证文档和既有文本运行记录",
+      "使用 ffprobe -count_frames 读取选定视频的媒体元数据",
+      "读取栅格尺寸、波段和 GeoTIFF 标签",
+      "计算当前源码、权重、媒体和 ffmpeg/ffprobe 二进制的 SHA-256",
+      "仅统计既有产物目录文件字节作为历史存储参考"
+    ],
+    "actions_not_performed": [
+      "未调用任何真实语义模型、VLM、LLM、ReAct 或模型网关",
+      "未加载 YOLOX、EmbeddingGemma 或任何本地模型进行推理",
+      "未读取任何凭证、密钥、加密配置或数据库",
+      "未运行浏览器、浏览器自动化或生产服务",
+      "未修改 tasks.md、validation.md、生产代码、媒体或既有产物",
+      "未进行 REAL_RUN"
+    ]
+  },
+  "evidence_policy": {
+    "estimated": "本预演对当前计划的条件估计；unknown 表示无法从非敏感静态证据确定，绝不写 0 冒充。",
+    "historical_REAL_RUN_non_current": "历史值只作参考和上限推导输入，不是当前工作树实测，也不能证明当前 parity。",
+    "source_formula": "由当前源码公式直接计算的规划值；仍不是实际用量。",
+    "recommended_cap": "供用户批准的熔断上限，不是预计消耗，也不是性能承诺。",
+    "cpu_and_decode": "现有 stage_durations_s 和 film cost_json.cpu_s 都是阶段墙钟，不是 times()/rusage CPU 秒，也不是纯 decode 秒；因此当前 CPU/decode 估计保持 unknown。",
+    "model_call_counting": "orchestrator/model worker 的逻辑调用与 HTTP 计费尝试分开；重试、工具内直接视觉调用、缓存命中、失败和迟到响应分别记录。",
+    "unknown_usage": "unknown，不能填 0；只有源码明确不走语义调用的路径才允许 0。",
+    "money": "金额、币种、输入/输出 token 单价、其他调用单价均为 unknown；本文件不产生金额数字。"
+  },
+  "current_capture": {
+    "git_commit": "bf3a179124c345a3c0ce52a37511c83660f4076e",
+    "dirty": true,
+    "basis": "当前工作树文件内容，不是 HEAD blob；后续运行前必须重算，不能只引用本清单。",
+    "architecture_baseline_path": "specs/043-unified-investigation-session/contracts/architecture-baseline.json",
+    "architecture_combined_fingerprint": "7ba7e5f55e6380e97228d00c8ff330b7d6036fcdee5f088efef7bb94f1c5c095",
+    "parity_baseline_path": "specs/043-unified-investigation-session/contracts/parity-baseline.json",
+    "current_fingerprint_matched_real_run_available": false,
+    "cpu_count": 14,
+    "ffmpeg": {
+      "path": "/opt/homebrew/bin/ffmpeg",
+      "version": "ffmpeg version 8.1 Copyright (c) 2000-2026 the FFmpeg developers",
+      "sha256": "e88d7b5f23040dc44b8194bbd670010ef815a19938662ed2a91d66daa4e3d1c7",
+      "dynamic_library_fingerprint": "unknown"
+    },
+    "ffprobe": {
+      "path": "/opt/homebrew/bin/ffprobe",
+      "version": "ffprobe version 8.1 Copyright (c) 2007-2026 the FFmpeg developers",
+      "sha256": "0ab5ca9cef81c4fc53633f3257f6c7e290a2f8d6c60c332bf98c97171337370b",
+      "dynamic_library_fingerprint": "unknown"
+    },
+    "weights": {
+      "yolox_s.onnx": {
+        "path": "var/models/yolox_s.onnx",
+        "bytes": 35858002,
+        "sha256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+        "role": "本地 COCO 判别式检测；不是卫星专用检测器，不做身份认定"
+      },
+      "embeddinggemma-2/model.safetensors": {
+        "path": "var/models/embeddinggemma-2/model.safetensors",
+        "bytes": 1488915288,
+        "sha256": "197a32965d4b1105faf060417baa899e193fb73cd401f42ec9295234d5553d79",
+        "role": "omni_v1 通用外观嵌入，768 维；不是 re-ID 空间，不做人物身份合并"
+      }
+    },
+    "effective_model_profile": "unknown（未读取凭证或数据库；执行前须由用户提供不含密钥的模型快照）",
+    "default_source_model_names_for_fingerprint_only": {
+      "fast": "deepseek-v4.1-flash",
+      "strong": "qwen3.7-max",
+      "note": "仅为 config.py 默认值，不证明当前有效档案；历史 REAL_RUN 主要记录 deepseek-v4.1-flash。"
+    },
+    "python_package_lock_fingerprint": "unknown"
+  },
+  "media_catalog": {
+    "jilin_42_583": {
+      "path": "eval/videos/jilin_tonghua_rear_end.mp4",
+      "bytes": 14223166,
+      "sha256": "fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439",
+      "codec": "h264/yuv420p",
+      "width": 1280,
+      "height": 720,
+      "fps": 24.0,
+      "avg_frame_rate": "24/1",
+      "time_base": "1/12288",
+      "start_pts": 0,
+      "start_time_s": 0.0,
+      "decoded_frames": 1022,
+      "duration_s": 42.583333,
+      "container_duration_s": 42.583333,
+      "audio_streams": 0,
+      "reason": "同一指定 jilin 当前完整 P0–P6 样本；也可复用于 superpod video 和统一对话，减少媒体种类并便于同媒体对照。"
+    },
+    "flow_crossing_183_833": {
+      "path": "var/uploads/t_4595b265729b0b22/u_aea06b77ab58b4e2/v_cd0405b4a8954003/vlc-record-2026-10-14-11h27m27s-rtsp___10.8.1.99_554_LiveMedia_ch1_Media1-.mp4",
+      "bytes": 483563019,
+      "sha256": "d2d23a191fefff9c8e2e25e1d312a529f4990fd35c3f9810bf789d30dc0622a3",
+      "codec": "h264/yuv420p",
+      "width": 2880,
+      "height": 1620,
+      "fps": 24.0,
+      "avg_frame_rate": "24/1",
+      "time_base": "1/12288",
+      "start_pts": 0,
+      "start_time_s": 0.0,
+      "decoded_frames": 4412,
+      "duration_s": 183.833333,
+      "container_duration_s": 183.833333,
+      "audio_streams": 1,
+      "reason": "parity-preflight 指定的同一 184s 道口片；历史台账 371/132 可作回归参考，必须做当前确定性重跑。"
+    },
+    "rail_19_290": {
+      "path": "var/uploads/t_4595b265729b0b22/u_aea06b77ab58b4e2/v_12b77175b49fe537/30feb4d2b3cb72080b8220b66cbaa2a6.mp4",
+      "bytes": 4029945,
+      "sha256": "52a939c26a7117a6bf1218a6012bca7173409bc4e7d19c01e3921e6fee529697",
+      "codec": "h264/yuv420p",
+      "width": 1280,
+      "height": 720,
+      "fps_container": 48.0,
+      "fps_average": 48.003068878701534,
+      "avg_frame_rate": "27780000/578713",
+      "time_base": "1/90000",
+      "start_pts": 0,
+      "start_time_s": 0.0,
+      "decoded_frames": 926,
+      "duration_s": 19.290433,
+      "container_duration_s": 19.290433,
+      "audio_streams": 1,
+      "timebase_warning": "r_frame_rate=48/1 与 avg_frame_rate 不同；当前实际 PTS 必须在运行时逐帧保存，不能只以 48fps 除帧号。",
+      "reason": "同一 19.3s 铁路样本可同时跑 zone 冻结多边形与 rail 默认带，隔离 pack/区域差异；已有 fast-VLM 裁决历史。"
+    },
+    "film_xcw_90": {
+      "path": "docs/upgrade-v2/prototypes/media/xichengzhihun_90s.mp4",
+      "bytes": 9851476,
+      "sha256": "333b109775ea4260b4482bfa0702aef91f9937d2d38101bb2f6cdc91d9a01635",
+      "codec": "h264/yuv420p",
+      "width": 960,
+      "height": 540,
+      "fps": 25.0,
+      "avg_frame_rate": "25/1",
+      "time_base": "1/12800",
+      "start_pts": 0,
+      "start_time_s": 0.0,
+      "decoded_frames": 2250,
+      "duration_s": 90.0,
+      "container_duration_s": 90.0,
+      "audio_streams": 0,
+      "rights_note": "历史登记为《小城之春》90 秒公版电影切片；权利链仍需用户在执行前确认，不能仅凭文件名作法律结论。",
+      "reason": "当前最小真实叙事片候选；仅当免费结构预检证明恰好 2 个场景且角色、关系、幕、卡片、幕标题都可完成时使用。否则在首次 VLM 前失败停止并改选合法素材。"
+    },
+    "lahaina_harbor": {
+      "path": "var/satellite/lahaina_harbor.tif",
+      "bytes": 23527953,
+      "sha256": "8c676bcc0e5adac9d4dfc105b08b4a5bdad0ad29432801d0a1c9f3281cbde9da",
+      "width": 3200,
+      "height": 3600,
+      "megapixels": 11.52,
+      "mode": "RGB",
+      "bands": ["R", "G", "B"],
+      "pixel_scale": [0.30517578125, 0.30517578125, 0.0],
+      "tie_point": [0.0, 0.0, 0.0, 740118.408203125, 2312043.45703125, 0.0],
+      "crs": "EPSG:32604",
+      "tile_size": 768,
+      "tile_overlap_ratio": 0.2,
+      "tile_count": 30,
+      "license_reference": "Maxar Open Data, CC-BY-NC-4.0（历史验证登记）；用途须符合该许可，不能混入只允许 CC-BY 的 film 语料。",
+      "reason": "同一 Lahaina 港口合法卫星裁片，30 个 tile，已有 detector_unverified 和候选视觉复核历史；比 112.9MP/320 tiles 的城区图更小。"
+    },
+    "sintel_fallback_not_in_total": {
+      "path": "var/films/sintel_2010_720p/Sintel.2010.720p.mkv",
+      "license": "CC BY 3.0（var/films/README.md 与 PROVENANCE 留证）",
+      "duration_s_historical": 888.03,
+      "width_historical": 1280,
+      "height_historical": 544,
+      "current_ffprobe_and_sha256": "unknown（备选不在本次最小预算内，未继续读取）",
+      "role": "90 秒候选不能完成全阶段时的备选，不纳入本预算或执行总数。"
+    }
+  },
+  "units": [
+    {
+      "unit_id": "traffic",
+      "attempt_ids": ["traffic-current-cold"],
+      "planned_attempt_count": 1,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "jilin_42_583",
+        "reason": "执行用户指定的同一 jilin_tonghua_rear_end.mp4 当前完整 P0–P6；42.58s 是已有真实网关与本地测量历史的最短主链样本。"
+      },
+      "execution": {
+        "entrypoint": ".venv/bin/python -m panoptes.cli analyze eval/videos/jilin_tonghua_rear_end.mp4 --pack traffic --out <new-traffic-run> --cache-dir <new-empty-cache> --call-log <new-traffic-run>/llm_calls.jsonl --progress-file <new-traffic-run>/progress.jsonl",
+        "mode": "完整 P0/P1/P2/P3∥P4/P5/P5_render/P6，不得用 scan 或旧报告替代",
+        "source_fingerprints": {
+          "src/panoptes/cli.py": "67a68e364c8df67c6f9df4e18d7569dbb2d9f79b6f2ad6eb810968f6c74a2c64",
+          "src/panoptes/config.py": "07993e54495716be8dca3e239fd3745abc75e61f7d35bce07422e82912a116ff",
+          "src/panoptes/pipeline/orchestrator.py": "da092441757ffa8fd64ed52bc204ba1e2ae6bc1f983897b45ad17b2b0b3bec6f",
+          "src/panoptes/pipeline/p0_profile.py": "4f4aea300c7b6bbf721aa0fae2889f27f6c745aa3d5d31a5cff95581ad51ead0",
+          "src/panoptes/pipeline/p1_sweep.py": "48878e6b4286d265e7ee13eae3d095c734892bb46b9060d9bfc4112bbbb7d244",
+          "src/panoptes/pipeline/p2_focus.py": "6d3b5361e3c0a4c265d5f9a931baac54f94453cbc99924fa357557cbdd275fa5",
+          "src/panoptes/pipeline/p3_continuity.py": "aaea9683d95f9529a3387f3b1f0020e44bf5133b431f473b4563b4708a146878",
+          "src/panoptes/pipeline/p4_measure.py": "4abee6b89075493b71edcb67b0d4db04414a488d0ab3de923c5c31deaf6893d5",
+          "src/panoptes/pipeline/p5_annotate.py": "04ec95f145d21fd980b108864ef05f5cabeb4db8c0698f62384264aa02a2408b",
+          "src/panoptes/pipeline/p6_report.py": "42d6113b062472960fa90ebd794dc4590aed25d7bb50ebd7f0a7ceaf8c1d8aa9",
+          "src/panoptes/pipeline/adjudicate.py": "27e8d6ca57451028bd7e3fd8321e0f081fbebb9291da256996244312a07de5d6",
+          "src/panoptes/pipeline/agent_stage.py": "0caa9601533bcabc89186a68ad303d7b30ab405bcde315e693b3ea943a0cde08",
+          "src/panoptes/scenario/packs/traffic.py": "64ef6c1e817b5adf5c2434d39c83b90dd374b0cb821765120f3fc956fa6cb1b1",
+          "src/panoptes/models/budget.py": "dae7173cfad39dc242e97c158a77cdfa0d9ec64a861d1ea7a935db770841dc26",
+          "src/panoptes/llm/client.py": "e5d88b900e3ada014322d62448d925a5a624586a16680ac0de341e470e1fc69a",
+          "src/panoptes/llm/cache.py": "7b95beb392807033849abd6f0ed7e7c1392fd6509164a55a46966665e4bee064",
+          "src/panoptes/media/probe.py": "385e737db17d4e6488efe70d8300ec58f98bea3f8a2683d0b55c21d218880f4c"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx"],
+        "ffmpeg_parameters": {
+          "probe": "ffprobe -show_streams -show_format；另用 -count_frames 实测 1022 帧",
+          "frames": "media.frames.extract；标准宽 640、JPEG q72；P2 focus 宽 704；P5 libx264、yuv420p、crf 26，宽高裁偶数"
+        },
+        "parameters": {
+          "window_s": 5.0,
+          "stride_s": 2.0,
+          "p0_fps": 10,
+          "p0_window_count": 20,
+          "p0_budget_calls_est": 30,
+          "standard_max_frames": 45,
+          "focus_fps": 13,
+          "continuity_pad_s": 12.0,
+          "continuity_target_fps_current_short_clip": 12.0,
+          "continuity_max_frames_current_short_clip": 160,
+          "constitutional_narrative_max_frames": 90,
+          "concurrency": 3,
+          "max_calls_per_minute": 40,
+          "min_call_budget": 30,
+          "max_input_tokens_per_minute": 400000,
+          "min_token_budget": 600000,
+          "prompt_versions": {
+            "P1": "v-sweep@1.0",
+            "P2": "v-gap@1.1",
+            "P3": "v-track@1.1",
+            "P4": "v-verify@1.0",
+            "P5_ROI": "v-adjudicate@1.0"
+          }
+        },
+        "cache_fingerprint_items": {
+          "policy": "本次必须新空目录，冷跑；任何命中都单列且不得计为新模型调用或新证据",
+          "key": "profile.video_id:n_frames + t_start/t_end + fps + width + prompt_version + model + gateway_id",
+          "media_full_sha256": "fbdc7512096f1a64e05c92f8f4c7ac391e159f2e1751af99d96c5a372c8e2439",
+          "gateway_id": "unknown（运行时由 base_url 短哈希生成，不读取或输出密钥）",
+          "additional_run_identity": "当前全部源码、权重、ffmpeg、包参数、模型快照、Python 包锁、实际帧/PTS、重试与输出 SHA"
+        }
+      },
+      "estimated_model_calls": {
+        "current_expected": "unknown（候选数、缓存与失败重试会影响）",
+        "p0_source_formula": 30,
+        "historical_reference_only": 5,
+        "recommended_orchestrator_cap": 30,
+        "recommended_http_attempt_cap": 90,
+        "note": "30 是 P0 窗口数 20 × 1.5 的估计；5 是历史单例，不得当本次实测。LLMClient 每逻辑调用最多 3 次 HTTP 尝试。"
+      },
+      "estimated_input_tokens": {
+        "current": "unknown",
+        "historical_reference_only": 9758,
+        "recommended_cap": 600000
+      },
+      "estimated_output_tokens": {
+        "current": "unknown",
+        "historical_reference_only": 1246,
+        "recommended_cap": "unknown"
+      },
+      "max_frames": {
+        "P1_P2_standard": 45,
+        "P3_current_short_clip": 160,
+        "P3_constitutional_narrative_cap": 90,
+        "conflict": "必须显式保留；若按 043 新 dense 契约验收，当前 160 不能被判为合规。"
+      },
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "historical_reference_only": 507.2,
+        "historical_other_runs_range": [20.4, 530.0],
+        "recommended_cap": 1060.0,
+        "cap_basis": "2 × 历史最高 530.0s；不是本次耗时估计"
+      },
+      "estimated_storage_bytes": {
+        "current": "unknown",
+        "historical_reference_only": 11409366,
+        "recommended_cap": 22818732,
+        "cap_basis": "2 × 历史 task_57b0fc895175c783 目录字节；不是本次产物估计"
+      },
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "additional_retries_per_llm_call": 2,
+        "max_http_attempts_per_llm_call": 3,
+        "backoff_seconds": "5 × attempt（client 内部）",
+        "per_call_timeout_s": 240,
+        "cache_or_deterministic_fallback_may_count_as_success": false
+      },
+      "total_circuit_breaker": {
+        "orchestrator_calls": 30,
+        "http_attempts": 90,
+        "input_tokens": 600000,
+        "serial_wall_s": 1060.0,
+        "storage_bytes": 22818732,
+        "amount": "unknown",
+        "action": "停止当前 attempt，保留部分事件、帧、覆盖、调用、失败成本和交付清单；不自动重跑整单元"
+      },
+      "required_actual_capture": [
+        "P0–P6 每阶段实际开始/结束/退出码与失败原因",
+        "每窗口实际 args/why/模型/提示词版本/帧清单/源 PTS/缓存键/重试和用量",
+        "P2 agent 与 P5 ROI 的直接及工具内调用成本",
+        "实际 decoded/model-input/semantic-success 三类帧计数与最大采样空洞",
+        "测量对象、轨迹、有效性、模型原话、覆盖与未看范围",
+        "report/events/player_package/perception/HUD/contact_sheet 的存在性和 SHA-256",
+        "进程 CPU（user+system）、ffmpeg 子进程 decode 秒、串行 wall、输出字节；未知保持 unknown"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current",
+          "path": "docs/upgrade-v2/recon/04-pipeline-coupling.md §6.1 row 1–2",
+          "wall_s": 507.2,
+          "model_calls": 5,
+          "input_tokens": 9758,
+          "output_tokens": 1246,
+          "cached_windows": 28,
+          "warning": "历史成本由 llm_calls.jsonl 与 run_log.adjudication 人工相加，是下界；不得当当前总成本。"
+        }
+      ]
+    },
+    {
+      "unit_id": "flow_stats",
+      "attempt_ids": ["flow-stats-current-a", "flow-stats-current-b-deterministic-rerun"],
+      "planned_attempt_count": 2,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "flow_crossing_183_833",
+        "reason": "执行同一 184s 道口片当前 stats，并独立输出两次；371/132 只作历史回归参考，不能当 GT 或当前实测。"
+      },
+      "execution": {
+        "entrypoint": "两次分别执行 .venv/bin/python -m panoptes.cli stats <same-crossing> --out <new-a/new-b> --lang zh --progress-file <new-progress>",
+        "mode": "当前完整 scan/ledger/crops/report/HUD；不启用 --adjudicate；第二次是协议要求的确定性重跑，不是失败重试",
+        "source_fingerprints": {
+          "src/panoptes/cli.py": "67a68e364c8df67c6f9df4e18d7569dbb2d9f79b6f2ad6eb810968f6c74a2c64",
+          "src/panoptes/pipeline/stats_pipeline.py": "b5b614f452d7d194f01e0c82495bf12f937729fcb91d6e66577a061910137c2d",
+          "src/panoptes/pipeline/render_stats_video.py": "a0af23b7dbfab4aedc54b87803ad8acc371f73221c06f70e37711bb42bc71304",
+          "src/panoptes/perception/stats.py": "3a64e413ab2302b0cdbca3894ef5639f7b119c85eb8d00029ed0eac570a740e8",
+          "src/panoptes/perception/mot.py": "e06ed25b263274d468d65333121ed9c898ae2fd182ea21583971e294b18fcb04",
+          "src/panoptes/perception/detector.py": "0850925155a1b24316f425583ee1b750a9f828518ae4228830b442582b164cff",
+          "src/panoptes/scenario/packs/flow_stats.py": "78de71ede1f877cefce327c0119b4aababe69643e09547c517ac56bd61e2d8f0",
+          "src/panoptes/agent/stats_adjudication.py": "d3290116f33cc36fd1be0bd0ba5dfa531dfbd7c6d5fb001274a8cfd2ff13786a"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx"],
+        "ffmpeg_parameters": {
+          "sampling": "OpenCV grab/retrieve；2fps，4412 源帧中约 368 个采样点；临时 JPEG q90",
+          "HUD": "4412 帧，libx264、yuv420p；字体 src/panoptes/assets/fonts/NotoSansSC-Regular.otf"
+        },
+        "parameters": {
+          "sample_fps": 2.0,
+          "tiled_grid": 3,
+          "tiled_overlap": 0.12,
+          "conf_threshold": 0.15,
+          "nms_threshold": 0.45,
+          "speed_ratio": 0.10,
+          "min_stop_s": 3.0,
+          "merge_gap_s": 2.0,
+          "min_hits": 2,
+          "min_dets": 3,
+          "vehicle_tracker": "high_conf=0.5 low_conf=0.12 lost_buffer_s=1.5 max_lost_s=5.0",
+          "person_tracker": "high_conf=0.5 low_conf=0.12 lost_buffer_s=1.0 max_lost_s=3.0",
+          "count_classes": ["car", "bus", "truck", "motorcycle", "bicycle"],
+          "person_classes": ["person"],
+          "rider_policy": "merge_with_vehicle",
+          "max_duration_min": 30.0,
+          "adjudication": "off"
+        },
+        "cache_fingerprint_items": {
+          "semantic_cache": "无；两次都必须新输出目录，不能读取旧台账或旧 HUD 作为本次产物",
+          "local_frame_identity": "源媒体 SHA + OpenCV fps/step + 源帧 index + YOLOX SHA + tiled grid/overlap + tracker 参数",
+          "deterministic_compare": "比较 ledger.json 全量确定性字段、事件/轨迹口径、报告必要字段和 HUD 存在性/SHA；elapsed_s、进度时间戳、输出路径不纳入 diff",
+          "history_reference": "371/132 仅作回归参考，不作独立 GT"
+        }
+      },
+      "estimated_model_calls": {
+        "per_attempt": 0,
+        "two_attempts": 0,
+        "recommended_cap": 0,
+        "note": "本地 YOLOX 是实际判别式模型但零 VLM/token；若开启 adjudication，本估算和确定性比较同时失效。"
+      },
+      "estimated_input_tokens": {"current": 0, "recommended_cap": 0},
+      "estimated_output_tokens": {"current": 0, "recommended_cap": 0},
+      "max_frames": {
+        "vlm_call": "not_applicable",
+        "local_samples_per_attempt_historical": 368,
+        "hud_frames_per_attempt": 4412
+      },
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "historical_reference_only": [254.5, 279.6, 283.1, 399.1],
+        "recommended_cap_per_attempt": 798.2,
+        "recommended_cap_two_attempts": 1596.4,
+        "cap_basis": "2 × 历史最高 399.1s/次；不是本次耗时估计"
+      },
+      "estimated_storage_bytes": {
+        "current": "unknown",
+        "historical_reference_only_per_attempt": 133753742,
+        "recommended_cap_per_attempt": 267507484,
+        "recommended_cap_two_attempts": 535014968,
+        "cap_basis": "2 × 历史 task_1f42346d6c909027 目录字节/次"
+      },
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "deterministic_rerun": 1,
+        "model_retries": "not_applicable",
+        "failed_rerun_policy": "任一 attempt 失败或 diff 非空均保留失败，不能挑成功的一次"
+      },
+      "total_circuit_breaker": {
+        "model_calls": 0,
+        "input_tokens": 0,
+        "serial_wall_s_per_attempt": 798.2,
+        "serial_wall_s_two_attempts": 1596.4,
+        "storage_bytes_two_attempts": 535014968,
+        "amount": "unknown（VLM=0，但本地 CPU/decode/存储价格未知）",
+        "action": "停止当前 attempt；A/B 均在计划分母；若启用模型裁决则该次配置失效并标 failed"
+      },
+      "required_actual_capture": [
+        "A/B 全部进度、采样帧号与 PTS、检测/跟踪参数、台账和摘要",
+        "A/B ledger diff、截图/HUD/报告存在性和 SHA；diff 不得含耗时或路径噪音",
+        "逐阶段进程 CPU、纯 decode、wall 和输出字节；历史墙钟不拆成 CPU/decode",
+        "任何失败、缺权重、HUD 失败和部分产物的成本"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current",
+          "path": "specs/013-vehicle-stop-statistics/baseline.md",
+          "ledger": {"vehicles": 371, "stopped": 132},
+          "wall_s": [279.6, 254.5, 283.1],
+          "deterministic": "历史三次台账一致"
+        },
+        {
+          "evidence_class": "historical_REAL_RUN_non_current_artifact",
+          "path": "var/tasks/task_1f42346d6c909027/run_log.json + engine.out",
+          "wall_s": 399.1,
+          "model_calls": 0,
+          "storage_bytes": 133753742
+        }
+      ]
+    },
+    {
+      "unit_id": "zone",
+      "attempt_ids": ["zone-current-frozen-polygon"],
+      "planned_attempt_count": 1,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "rail_19_290",
+        "reason": "使用现合法铁路样本与冻结 default_zone 多边形，执行 zone_intrusion 而非 rail_intrusion；与 rail 单元分开记账。"
+      },
+      "execution": {
+        "entrypoint": ".venv/bin/python -m panoptes.cli zone <same-rail> --pack zone_intrusion --zones-json <frozen-zone.json> --adjudicate --out <new-zone> --progress-file <new-progress>",
+        "mode": "完整 2fps + 6×6 人员检测、跟踪、区域状态机、截图、报告、HUD 和 fast-VLM 列车区间裁决",
+        "source_fingerprints": {
+          "src/panoptes/cli.py": "67a68e364c8df67c6f9df4e18d7569dbb2d9f79b6f2ad6eb810968f6c74a2c64",
+          "src/panoptes/pipeline/zone_pipeline.py": "c9e5fb4e50299bb7b9e2b647eceb98ff4a27198360a4e920b51a2372cfc003cf",
+          "src/panoptes/pipeline/render_zone_video.py": "85b55e3a9b0f4bf5d661e9276edd5b6018b0e33c8e68b353df8198f1e468f830",
+          "src/panoptes/perception/zone.py": "660fd80493e084f774c0122939e6fba2a07fa87ecbd3791126031d0f7236c73b",
+          "src/panoptes/perception/stitch.py": "39b428575dddc14edc86d1e7f7ba503885e3d8726ca295c94c3957169eb80b6d",
+          "src/panoptes/signals/train_presence.py": "0731455e70b0b73e58223f0f7e388a7aff1ff3c150b8a6638e72a2b263151f3f",
+          "src/panoptes/agent/zone_adjudication.py": "658751fdf986cefe4faa2aefa93fe5487fc041e17771484ed1886e409c4922d4",
+          "src/panoptes/agent/verdict.py": "aa19102dacbe1ef4e5a33aeb144fc9325be13ca8280b48c3f654f40bc563451f",
+          "src/panoptes/prompts/criteria.py": "c60e5fbe2c1c5f4e0c0a8d2b9ac7c0a5e57672192cb10fcf6259e0dfde5c90f2",
+          "src/panoptes/scenario/packs/train_verdict.py": "272278de123dd9ec2bdf7dada42fe41e9e42f1bd8364c1a3ce4c202b19fadc8d",
+          "src/panoptes/scenario/packs/zone_intrusion.py": "0001271aed0a78b097457577777bc193ea9af339342cefbdd8e06cd530a58b80",
+          "src/panoptes/scenario/schema.py": "098e36cae3122f7f322a3ddee8d9f4b5f9a474866cae43bdada8dea6ac6c9237"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx"],
+        "ffmpeg_parameters": {
+          "sampling": "OpenCV 2fps；临时 JPEG q90；MOG2 history=120 varThreshold=25 detectShadows=false；工作图 640×360",
+          "HUD": "采样帧 ×12 至 24fps，libx264/yuv420p；裁决峰值帧 JPEG q88"
+        },
+        "parameters": {
+          "zones": [{"name": "default_zone", "polygon": [[940, 480], [1160, 480], [1160, 220], [940, 220]]}],
+          "zones_reference_path": "var/tasks/task_19f4ee4375268256/zones.json",
+          "sample_fps": 2.0,
+          "tile_grid": 6,
+          "tile_overlap": 0.2,
+          "conf_threshold": 0.15,
+          "track_high_conf": 0.2,
+          "min_hits": 2,
+          "min_dwell_s": 3.0,
+          "merge_gap_samples": 2,
+          "min_bbox_h": 6,
+          "risk_tolerance_s": 1.0,
+          "train_fg_frac": 0.08,
+          "train_blob_w_frac": 0.35,
+          "train_min_s": 2.0,
+          "train_merge_gap_s": 1.0,
+          "train_warmup_s": 2.0,
+          "max_adjudication_intervals": 3,
+          "max_duration_min": 30.0,
+          "prompt_version": "v-train@2.0",
+          "model_route": "fast model only"
+        },
+        "cache_fingerprint_items": {
+          "semantic_cache": "无；新输出目录，禁止沿用旧裁决",
+          "key_inputs": "媒体 SHA + zones JSON + pack/spec + YOLOX SHA + 轨迹 stitch 参数 + MOG2 参数 + 峰值源帧 PTS + fast 模型快照 + v-train@2.0",
+          "coverage": "区域外/区域内、原始/合并轨迹、未复核区间和视觉失败必须分开"
+        }
+      },
+      "estimated_model_calls": {
+        "current_expected": "0–3（由免费信号区间数决定）",
+        "historical_reference_only": 1,
+        "recommended_orchestrator_cap": 3,
+        "recommended_http_attempt_cap": 9
+      },
+      "estimated_input_tokens": {"current": "unknown", "recommended_cap": 400000},
+      "estimated_output_tokens": {"current": "unknown", "recommended_cap": 1200},
+      "max_frames": {"per_adjudication": 1, "local_samples_historical": 39, "hud_frames_historical": 468},
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "historical_reference_only": 78.3,
+        "historical_other_zone_runs": [70.4, 141.9, 133.3],
+        "recommended_cap": 283.8,
+        "cap_basis": "2 × 历史 zone 最高 141.9s"
+      },
+      "estimated_storage_bytes": {
+        "current": "unknown",
+        "historical_reference_only": 5882788,
+        "recommended_cap": 11765576,
+        "cap_basis": "2 × 历史 task_19f4ee4375268256 目录字节"
+      },
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "additional_retries_per_llm_call": 2,
+        "max_http_attempts_per_llm_call": 3,
+        "adjudication_outer_timeout_s": 60,
+        "recheck_confirmed": false
+      },
+      "total_circuit_breaker": {
+        "orchestrator_calls": 3,
+        "http_attempts": 9,
+        "input_tokens": 400000,
+        "output_tokens": 1200,
+        "serial_wall_s": 283.8,
+        "storage_bytes": 11765576,
+        "amount": "unknown",
+        "action": "未复核不得写成无列车；失败/超时保留 unreviewed 与成本，不把单元判为成功"
+      },
+      "required_actual_capture": [
+        "冻结 zones、逐采样源帧 PTS、信号曲线、候选区间和峰值帧",
+        "原始/拼接/并发合并轨迹、区域内外事件、截图对和双语报告/HUD SHA",
+        "每区间 attempts、原话、三态、criteria_ref/prompt_ref、fast 模型与工具内 token",
+        "未复核、超时、失败和部分覆盖的成本"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current_artifact",
+          "path": "var/tasks/task_19f4ee4375268256/run_log.json",
+          "wall_s": 78.3,
+          "model_calls": 1,
+          "events": 0,
+          "persons": 20,
+          "storage_bytes": 5882788,
+          "warning": "默认多边形历史为 0 事件；只说明该配置的结果，不得据此断言无人。"
+        },
+        {
+          "evidence_class": "historical_REAL_RUN_non_current",
+          "path": "specs/014-zone-intrusion/validation.md §2–3",
+          "wall_s": [70.4, 141.9, 133.3],
+          "calls_per_video": 1
+        }
+      ]
+    },
+    {
+      "unit_id": "rail",
+      "attempt_ids": ["rail-current-default-band-fast-adjudication"],
+      "planned_attempt_count": 1,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "rail_19_290",
+        "reason": "按指定 19.3s 铁路样本和 rail 默认轨道带运行 rail_intrusion，fast-VLM 只做区间裁决。"
+      },
+      "execution": {
+        "entrypoint": ".venv/bin/python -m panoptes.cli zone <same-rail> --pack rail_intrusion --zones-json <frozen-rail-band.json> --adjudicate --out <new-rail> --progress-file <new-progress>",
+        "mode": "与 zone 同管线不同口径；min_dwell=1s、仅 person、默认 track_band；fast-VLM 裁决",
+        "source_fingerprints": {
+          "src/panoptes/cli.py": "67a68e364c8df67c6f9df4e18d7569dbb2d9f79b6f2ad6eb810968f6c74a2c64",
+          "src/panoptes/pipeline/zone_pipeline.py": "c9e5fb4e50299bb7b9e2b647eceb98ff4a27198360a4e920b51a2372cfc003cf",
+          "src/panoptes/pipeline/render_zone_video.py": "85b55e3a9b0f4bf5d661e9276edd5b6018b0e33c8e68b353df8198f1e468f830",
+          "src/panoptes/perception/zone.py": "660fd80493e084f774c0122939e6fba2a07fa87ecbd3791126031d0f7236c73b",
+          "src/panoptes/perception/stitch.py": "39b428575dddc14edc86d1e7f7ba503885e3d8726ca295c94c3957169eb80b6d",
+          "src/panoptes/signals/train_presence.py": "0731455e70b0b73e58223f0f7e388a7aff1ff3c150b8a6638e72a2b263151f3f",
+          "src/panoptes/agent/zone_adjudication.py": "658751fdf986cefe4faa2aefa93fe5487fc041e17771484ed1886e409c4922d4",
+          "src/panoptes/agent/verdict.py": "aa19102dacbe1ef4e5a33aeb144fc9325be13ca8280b48c3f654f40bc563451f",
+          "src/panoptes/prompts/criteria.py": "c60e5fbe2c1c5f4e0c0a8d2b9ac7c0a5e57672192cb10fcf6259e0dfde5c90f2",
+          "src/panoptes/scenario/packs/train_verdict.py": "272278de123dd9ec2bdf7dada42fe41e9e42f1bd8364c1a3ce4c202b19fadc8d",
+          "src/panoptes/scenario/packs/rail_intrusion.py": "707fc707542d8e21cac16782d042c662ea35e9e3b89444a526f976866a4a3263",
+          "src/panoptes/scenario/schema.py": "098e36cae3122f7f322a3ddee8d9f4b5f9a474866cae43bdada8dea6ac6c9237"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx"],
+        "ffmpeg_parameters": {
+          "sampling": "OpenCV 2fps；临时 JPEG q90；MOG2 history=120 varThreshold=25 detectShadows=false；工作图 640×360",
+          "HUD": "468 帧（历史 19.29s 样本），libx264/yuv420p；裁决峰值帧 JPEG q88"
+        },
+        "parameters": {
+          "zones": [{"name": "track_band_default", "polygon": [[0, 302], [1280, 302], [1280, 532], [0, 532]]}],
+          "default_band_rule": "1280×720 标准系 y=42%–74%；历史落地为 y=302–532",
+          "sample_fps": 2.0,
+          "tile_grid": 6,
+          "tile_overlap": 0.2,
+          "conf_threshold": 0.15,
+          "track_high_conf": 0.2,
+          "person_classes": ["person"],
+          "min_hits": 2,
+          "min_dwell_s": 1.0,
+          "large_box_h_px": 60.0,
+          "large_box_conf_boost": 0.25,
+          "merge_gap_samples": 2,
+          "min_bbox_h": 6,
+          "risk_tolerance_s": 1.0,
+          "train_fg_frac": 0.08,
+          "train_blob_w_frac": 0.35,
+          "train_min_s": 2.0,
+          "train_merge_gap_s": 1.0,
+          "train_warmup_s": 2.0,
+          "max_adjudication_intervals": 3,
+          "prompt_version": "v-train@2.0",
+          "model_route": "fast model only"
+        },
+        "cache_fingerprint_items": {
+          "semantic_cache": "无；新输出目录，禁止沿用旧裁决",
+          "key_inputs": "媒体 SHA + 默认带 polygon + rail spec（含大框 boost）+ YOLOX SHA + stitch 参数 + 峰值源帧 PTS + fast 模型快照 + v-train@2.0",
+          "timebase": "avg/r_frame_rate 不同，必须保存实际 PTS；禁止只用 48fps 推时刻"
+        }
+      },
+      "estimated_model_calls": {
+        "current_expected": "0–3（由免费信号区间数决定）",
+        "historical_reference_only": 1,
+        "recommended_orchestrator_cap": 3,
+        "recommended_http_attempt_cap": 9
+      },
+      "estimated_input_tokens": {"current": "unknown", "recommended_cap": 400000},
+      "estimated_output_tokens": {"current": "unknown", "recommended_cap": 1200},
+      "max_frames": {"per_adjudication": 1, "local_samples_historical": 39, "hud_frames_historical": 468},
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "historical_reference_only": [77.2, 80.6],
+        "recommended_cap": 161.2,
+        "cap_basis": "2 × 历史 rail 最高 80.6s"
+      },
+      "estimated_storage_bytes": {
+        "current": "unknown",
+        "historical_reference_only": 9714358,
+        "recommended_cap": 19428716,
+        "cap_basis": "2 × 历史 task_c2f407cbb6083cc8 目录字节"
+      },
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "additional_retries_per_llm_call": 2,
+        "max_http_attempts_per_llm_call": 3,
+        "adjudication_outer_timeout_s": 60,
+        "recheck_confirmed": false
+      },
+      "total_circuit_breaker": {
+        "orchestrator_calls": 3,
+        "http_attempts": 9,
+        "input_tokens": 400000,
+        "output_tokens": 1200,
+        "serial_wall_s": 161.2,
+        "storage_bytes": 19428716,
+        "amount": "unknown",
+        "action": "未复核不得写成无列车；失败/超时保留 unreviewed、部分事件与成本"
+      },
+      "required_actual_capture": [
+        "默认带与实际源 PTS、信号区间、峰值帧、fast 模型快照和 v-train@2.0",
+        "原始/合并轨迹与植被误检限制、逐事件截图和报告/HUD SHA",
+        "裁决 attempts、原话、三态、criteria_ref/prompt_ref、直接/工具内 token",
+        "未复核、失败、未看与采样空洞"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current_artifact",
+          "path": "var/tasks/task_8b464b9404bc9d49/run_log.json + task_c2f407cbb6083cc8",
+          "wall_s": [77.2, 80.6],
+          "model_calls": 1,
+          "events": 15,
+          "persons": 20,
+          "storage_bytes_latest": 9714358,
+          "warning": "历史 stitching 后续版本曾合并为 10 轨迹/7 事件；不能把 15/20 当当前结果。"
+        }
+      ]
+    },
+    {
+      "unit_id": "superpod_video",
+      "attempt_ids": ["superpod-video-current-focus-max2"],
+      "planned_attempt_count": 1,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "jilin_42_583",
+        "reason": "合法短视频且与 traffic 同片，可做同媒体物理成本对照；L0 全覆盖后仅一个高价值窗口细看，避免长视频 fan-out。"
+      },
+      "execution": {
+        "entrypoint": ".venv/bin/python -m panoptes.cli superpod run eval/videos/jilin_tonghua_rear_end.mp4 --mode focus --granularity segment --budget-calls 2 --deadline-s 600 --out <new-superpod-video> --cache-dir <new-empty-cache> --call-log <new-log>",
+        "mode": "L0 全片 + 3 个 L1 片段（0–15/14–29/28–42.583）+ 最多一个 L2 协调窗口；禁止 frame fan-out",
+        "source_fingerprints": {
+          "src/panoptes/cli.py": "67a68e364c8df67c6f9df4e18d7569dbb2d9f79b6f2ad6eb810968f6c74a2c64",
+          "src/panoptes/agent/superpod/run.py": "a39dee4e7f9ddff9cb4db3d675d785adc266e410b854e297edf4f56ebe128883",
+          "src/panoptes/agent/superpod/plan.py": "8a468b981f0c3e43e6c25b4f7880db1d7269211d4bbed70781830f731caa1278",
+          "src/panoptes/agent/superpod/scheduler.py": "abfcb2825c83487402367d3abe0e8489b33c764fda23aa4cb1e0edc01fd60991",
+          "src/panoptes/agent/superpod/coordinator.py": "dbe6a6e187cf4fa239dbf24d4cd031f24f859e4dd1beb093a4699802dff8d9d9",
+          "src/panoptes/agent/superpod/cache.py": "d32097a58a23f32a139ade85750537838fab576402e5561001ea3085dbf040d5",
+          "src/panoptes/agent/superpod/costs.py": "34836bf32ea4e33433ffc79ab6092bc889572cef98b23331b17e8e9aa26d6868",
+          "src/panoptes/agent/superpod/workers/l0.py": "8ce1190f90149416fc17c2e364d0d4fb5550b4293f960a912aacb08151320b40",
+          "src/panoptes/agent/superpod/workers/segment.py": "f301f9e7f44408e13f88fbdfe10950aa1a052ea9b0de753d892378458792ce58",
+          "src/panoptes/agent/superpod/workers/window.py": "b1ccb4c38a49b0db40ae4df0fa789b5acfab24466f87e0b15dfe592c0cd99cf3",
+          "src/panoptes/scenario/packs/superpod_prompts.py": "13972e4f25c75757158ce437965394e3001cf5812b8ed6d562a59b158bd56e4a"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx（仅可选检测；本最小路径不强制）"],
+        "ffmpeg_parameters": {
+          "L0": "60s 分块，1fps、宽 160、gray；全片覆盖",
+          "L1": "15s 片段、±1s 重叠、1fps、宽 320",
+          "L2": "4s 候选窗口、4fps、MAX_FRAMES=16、dedup=True；每批 12 帧，max_tokens=700"
+        },
+        "parameters": {
+          "segment_s": 15.0,
+          "overlap_s": 1.0,
+          "L1_segments": [[0.0, 15.0], [14.0, 29.0], [28.0, 42.583]],
+          "L1_frames_per_segment": [15, 15, 15],
+          "L2_window_s": 4.0,
+          "L2_frames_per_call": 12,
+          "L2_max_frames_per_node": 16,
+          "coordinator_max_rounds": 1,
+          "budget_max_calls": 2,
+          "budget_max_input_tokens": 4000,
+          "deadline_s": 600,
+          "pools": {"perception_workers": 4, "vision_workers": 4, "queue_limit": 16},
+          "index_reuse": "off/no_index_manifest",
+          "prompt_version": "superpod.window@1.0.0",
+          "token_heuristic_per_frame": 250
+        },
+        "cache_fingerprint_items": {
+          "content_key": "worker_id + worker_version:superpod.window@1.0.0 + digest(media_digest,t0,t1,fps,question,pack)",
+          "media_digest": "video_hash(path)（运行时代码口径）+ 本清单全量 SHA",
+          "plan_hash": "mode/granularity/question/nodes/pools/index_reuse/budget",
+          "cache_policy": "新空目录；命中不计新调用/新证据，hits/misses/source_run_id 必须留账",
+          "hedge": "默认允许仅 p95 且空闲≥50% 时克隆一次；本次预算按无 hedge 规划，若发生则该次成本单列并可使单元熔断"
+        }
+      },
+      "estimated_model_calls": {
+        "current_expected": "1–2（一个 L2 节点按 12 帧分批；无候选时可为 0）",
+        "plan_source_formula_calls": 1,
+        "physical_cap": 2,
+        "recommended_http_attempt_cap": 6,
+        "note": "plan estimated.calls=1 只按节点计，不覆盖 16 帧拆两批的物理调用；不能按计划值硬说只花一次。"
+      },
+      "estimated_input_tokens": {
+        "current": "unknown",
+        "plan_source_formula": 3000,
+        "physical_source_heuristic_cap": 4000,
+        "basis": "12×250=3000 计划；16×250=4000 上限启发式；实际 token 以网关 usage 为准"
+      },
+      "estimated_output_tokens": {"current": "unknown", "recommended_cap": 1400},
+      "max_frames": {"per_call": 12, "per_L2_node": 16, "L0_L1_decoded_estimate": "L0≈43 + L1=45；不等于模型输入，模型输入最多 16"},
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "recommended_cap": 600,
+        "cap_basis": "PlanBudget 默认 deadline；没有真实 superpod 视频窗口历史成本可引用"
+      },
+      "estimated_storage_bytes": "unknown",
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "additional_retries_per_llm_call": 2,
+        "max_http_attempts_per_llm_call": 3,
+        "scheduler_hedge_clones": "0 planned / 1 absolute conditional cap",
+        "parse_retry": 0
+      },
+      "total_circuit_breaker": {
+        "orchestrator_calls": 2,
+        "http_attempts": 6,
+        "input_tokens": 4000,
+        "output_tokens": 1400,
+        "serial_wall_s": 600,
+        "storage_bytes": "unknown",
+        "amount": "unknown",
+        "action": "停止派发新节点，已完成结果与缺口保留；任何预算拒绝/节点失败不得转成无异常"
+      },
+      "required_actual_capture": [
+        "plan/plan_hash、L0/L1/L2 实际节点、候选来源/why/gain/stop_reason",
+        "逐 worker 源帧 PTS、实际分批、模型输入、解析成功帧、缓存与重试",
+        "覆盖六分区、未看、coordinator rounds、任务/结果/claims/coverage/costs/summary SHA",
+        "串行等效 wall=Σ worker duration 与真实并行 wall 分列；CPU/decode/存储"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "MECHANISM_only_not_video_REAL_RUN",
+          "path": "specs/016-video-agent-superpod/validation.md §2 and §4",
+          "note": "60s fixture 粗扫零调用；真实视频窗口/帧级提示词的解析率、限流和成本未测，故 wall/CPU/decode/storage 为 unknown。"
+        }
+      ]
+    },
+    {
+      "unit_id": "superpod_image",
+      "attempt_ids": ["superpod-image-current-lahaina-max1-detector-unverified"],
+      "planned_attempt_count": 1,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "lahaina_harbor",
+        "reason": "同一合法 11.52MP 港口影像，30 tiles；YOLOX 仅作 COCO 兜底并必须保留 detector_unverified/partial，不把 0 命中写成无目标。"
+      },
+      "execution": {
+        "entrypoint": ".venv/bin/python -m panoptes.cli superpod run var/satellite/lahaina_harbor.tif --image --mode satellite --detector yolox --budget-calls 1 --deadline-s 600 --out <new-superpod-image>",
+        "mode": "overview + 30 tile 检测 + 仅第一个候选 tile 视觉复核 + union merge + 父图坐标/CRS；detector_unverified 必须保留",
+        "source_fingerprints": {
+          "src/panoptes/cli.py": "67a68e364c8df67c6f9df4e18d7569dbb2d9f79b6f2ad6eb810968f6c74a2c64",
+          "src/panoptes/agent/superpod/run.py": "a39dee4e7f9ddff9cb4db3d675d785adc266e410b854e297edf4f56ebe128883",
+          "src/panoptes/agent/superpod/sat.py": "12f53a6f2d0896a4a7470232744964a8d732a1e140d7b20e730d51fd832fb79e",
+          "src/panoptes/agent/superpod/costs.py": "34836bf32ea4e33433ffc79ab6092bc889572cef98b23331b17e8e9aa26d6868",
+          "src/panoptes/agent/superpod/workers/tile.py": "c8a9d67f78128209a2d7ec3c6cc83622955f3472843c579fce33f08d5c7d7a38",
+          "src/panoptes/geo/raster.py": "86b796ae0c74b2e10fe8b3329e8cd1771f1801232ee259652cd5e0f7d9adf0f0",
+          "src/panoptes/geo/tiling.py": "3b64a7f6d41bde9bd90af5cad30e4300494fbd08a09fcb918880ce0354eb61ca",
+          "src/panoptes/geo/merge.py": "18eb1813fad7b4d774302567c70a9e7ab7c1ca0e845d59007b6aaa5f72f878d6",
+          "src/panoptes/scenario/packs/superpod_prompts.py": "13972e4f25c75757158ce437965394e3001cf5812b8ed6d562a59b158bd56e4a"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx"],
+        "ffmpeg_parameters": {
+          "raster": "Pillow/RasterReader 一次 load；overview 最长边 1024、JPEG q80；tile 768、20% overlap；视觉 tile JPEG q80",
+          "note": "不是 ffmpeg 视频路径；栅格 I/O 与检测耗时分开记录"
+        },
+        "parameters": {
+          "tile_size": 768,
+          "tile_overlap_ratio": 0.2,
+          "tile_count": 30,
+          "max_mp": 200.0,
+          "merge": "union",
+          "vision_candidates": "第一个有实体的 tile；无候选且 detector=yolox 时不回退全图视觉",
+          "max_vision_calls": 1,
+          "max_tokens_per_vision_call": 500,
+          "prompt_version": "superpod.tile@1.0.0",
+          "pools": {"perception_workers": 4, "vision_workers": 4},
+          "detector_meta": {"model_id": "yolox_s_coco", "domain_match": false, "required_degradation": "detector_unverified"},
+          "geo": "保留 affine/CRS=EPSG:32604；不得重投影"
+        },
+        "cache_fingerprint_items": {
+          "plan_hash": "mode=satellite + nodes + tile_ids；媒体全量 SHA 另记",
+          "semantic_cache": "卫星路径 cache.enabled=false；不得读取历史视觉描述",
+          "versions": "versions.models.detector=yolox_s_coco + worker/prompt/ffmpeg(栅格库) 版本",
+          "tile_identity": "tile_id/x/y/w/h/overlap/parent dims/affine/crs + YOLOX SHA + 视觉候选序号"
+        }
+      },
+      "estimated_model_calls": {
+        "current_expected": "0–1（有候选则 1，无候选则 0）",
+        "historical_reference_only": 11,
+        "recommended_orchestrator_cap": 1,
+        "recommended_http_attempt_cap": 3,
+        "note": "build_satellite_plan estimated.calls=0 不含后续候选视觉；历史 11 次是另一上限配置，不是本次结果。"
+      },
+      "estimated_input_tokens": {
+        "current": "unknown",
+        "historical_same_harbor_tile_reference": 538,
+        "recommended_cap": 400000
+      },
+      "estimated_output_tokens": {
+        "current": "unknown",
+        "historical_same_harbor_tile_reference": 178,
+        "recommended_cap": 500
+      },
+      "max_frames": {"per_vision_call": 1, "tile_count": 30, "note": "30 个检测 tile 不等于 30 次 VLM；本次最多 1 个视觉 tile"},
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "historical_reference_only": 8.9,
+        "recommended_cap": 600,
+        "cap_basis": "PlanBudget 默认 deadline；历史单次 8.9s 不作 SLA"
+      },
+      "estimated_storage_bytes": "unknown",
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "additional_retries_per_llm_call": 2,
+        "max_http_attempts_per_llm_call": 3,
+        "tile_failure_policy": "单 tile 失败保留 unavailable，不推翻其他 tile；整单元 parity 仍不得写成完整成功"
+      },
+      "total_circuit_breaker": {
+        "orchestrator_calls": 1,
+        "http_attempts": 3,
+        "input_tokens": 400000,
+        "output_tokens": 500,
+        "serial_wall_s": 600,
+        "storage_bytes": "unknown",
+        "amount": "unknown",
+        "action": "停止新视觉调用，保留检测/覆盖/坐标/partial 与 detector_unverified；不得改标 succeeded"
+      },
+      "required_actual_capture": [
+        "原始影像 SHA/尺寸/仿射/CRS、30 tile specs、候选顺序与视觉调用序号",
+        "逐 tile 检测实体、父图坐标、union merge、重复率、geo_unavailable_reason",
+        "detector_unverified/partial、视觉原话、tile JSONL/detections/coverage/costs/summary SHA",
+        "栅格读取、检测、视觉、合并各墙钟与输出字节；未知 CPU/decode 不补零"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current",
+          "path": "specs/016-video-agent-superpod/validation.md §2.1 E",
+          "model_calls": 11,
+          "wall_s": 8.9,
+          "tokens": "NOT RECORDED",
+          "note": "历史为另一候选上限；船未进入结构化目标列表，detector_unverified 是必须保留的降级。"
+        },
+        {
+          "evidence_class": "historical_REAL_RUN_non_current_artifact",
+          "path": "var/satellite/vlm_descriptions.json",
+          "input_tokens": 538,
+          "output_tokens": 178,
+          "latency_s": 6.91,
+          "note": "同一 lahaina_harbor 单 tile 历史参考，不是本次 token。"
+        }
+      ]
+    },
+    {
+      "unit_id": "film_build",
+      "attempt_ids": ["film-build-current-90s-conditional-full-chain"],
+      "planned_attempt_count": 1,
+      "readiness": "BLOCKED_ACT_TITLE_ENTRYPOINT_AND_STRUCTURE",
+      "media": {
+        "catalog_id": "film_xcw_90",
+        "reason": "90s 是当前最小真实叙事片候选；必须先做零模型结构预检，恰好 2 个场景且角色/关系/幕/卡片/幕标题均可完成才进入付费阶段。Sintel 仅是备选，不在预算内。"
+      },
+      "execution": {
+        "entrypoint": "阶段 A：scripts/run_film_build.py --video-path <90s> --video-id <new-id> --db <new-db> --tenant <t> --user <u> --var-dir <new-var>；阶段 B：scripts/film_cards.py --db <same-new-db> --video <same-id> --frames <new-frames> --video-path <90s> --samples 4 --out <new-card-run> --tenant <t> --user <u>；阶段 C：幕标题执行入口=missing",
+        "mode": "decode/shots/keyframes/scenes/characters/relations/acts/assemble + 全量场景卡 + 幕标题；不得使用 --skip-characters、--skip-acts、--report-only 或 cards_ok=0 冒充全量",
+        "blocking_gaps": [
+          "当前 film/build.py 的 stage_status.cards=not_implemented，run_build 本身不跑卡片；platform/film_api.py 也明确 actual model calls this build=0。",
+          "当前仓库没有可复现的 act_titles 生成入口；旧 var/tasks/film_xcw/act_titles.json 只能作历史参考，不能作为当前执行产物。",
+          "scripts/film_cards.py 读取 var/platform.db 与加密模型档案（本次未读）；执行前须获单独授权并证明与 BUILD 使用同一新 DB/媒体/参数指纹。",
+          "90 秒切片的实际场景数、角色簇和关系完整性未知；场景数不是 2 或必需阶段不能完成时，首次 VLM 前中止。"
+        ],
+        "source_fingerprints": {
+          "scripts/run_film_build.py": "937f740496fe13865f057ba5771692756bfb310c4581f5d7f56cc8372dfd5a32",
+          "scripts/film_cards.py": "afa60c54d3ca1c19cb68fe7a6af42bcda206a50b9666ae6c28038e9cd87b8440",
+          "src/panoptes/film/build.py": "ce7d79a99124a19a2f0355293395032ebf9d700298bf18372c8022885591c879",
+          "src/panoptes/film/params.py": "c66ac543167ff67377bacfbfa6157f03a84216cab8c9905a9b661e552dd54bdd",
+          "src/panoptes/film/probe.py": "9e3bbf2b17a8083a9dcd4263797ba9f3ef696d3d64c934bef9970a64377ce55f",
+          "src/panoptes/film/shot_split.py": "91bb8fbce30ea72824de05c061def8de5f32390d317091116c39191f95f56aa2",
+          "src/panoptes/film/frames.py": "a66ae8d6368c85021b2c2b9a8ae6c26225a31fd410e0dd233d31a2834a06043b",
+          "src/panoptes/film/scene_index.py": "d98b892aa0133c49f558aa6825723d5dc4fc0a86030888fbc9978aea5c70f381",
+          "src/panoptes/film/characters.py": "2ab99a6388e1fd1697e888dc453db747ec47c3771925c456cc0fcd4851a8117e",
+          "src/panoptes/film/cards.py": "e1ce624ed7e037a52d4274d274ed78b1d748ca8d2d9f9c3f4b63444be8e047d2",
+          "src/panoptes/film/acts.py": "056cd408be36c8fbfe61751814ba696c43650e2b404cedfd3b4c9207609fcb26",
+          "src/panoptes/film/store.py": "7b6cc523379fd644e53b5976bc0c3ce52e9f4b822da77f98ee2b0488af2ea3b5",
+          "src/panoptes/film/qa.py": "fd6ded8550838c07cd83999852bffa2ebae5f762c9eae8ce9e5f9912d314fbb5",
+          "src/panoptes/scenario/packs/film_index.py": "83f10c91aeb70d127c328bd62bee0d1655f6b5886b5df1fe80957ed0d5762795",
+          "src/panoptes/scenario/schema.py": "098e36cae3122f7f322a3ddee8d9f4b5f9a474866cae43bdada8dea6ac6c9237",
+          "src/panoptes/platform/film_api.py": "bbc80d16ccd3eeb42fc2363a7749b2caaba90e05dd9c001bdd04894c3faa4ad2"
+        },
+        "weights": [
+          "current_capture.weights.yolox_s.onnx",
+          "current_capture.weights.embeddinggemma-2/model.safetensors"
+        ],
+        "ffmpeg_parameters": {
+          "probe": "视频流 duration + 容器 duration 分列；不做 2 小时全片 -count_frames 的假定",
+          "shots": "ffmpeg scale=160:-2,select='gte(scene,0)',metadata=print；自适应 median×k 与 rate 校准取大者，夹 [0.06,0.45]",
+          "keyframes": "每镜头中点 1 张，scale=320:-2,q:v=3；快速 -ss 在前，±1/±2s 回退，再精确 -ss 在 -i 后",
+          "cards": "每场景 4 帧（允许 3–6），证据宽 640；本预演不允许降到 2 帧或抽样跳卡"
+        },
+        "parameters": {
+          "shot_split_k": 3,
+          "shot_score_floor": 0.06,
+          "shot_score_ceiling": 0.45,
+          "shot_min_gap_s": 0.4,
+          "shot_target_s_per_shot": 6.0,
+          "scene_similarity_floor": 0.60,
+          "scene_similarity_ceiling": 0.95,
+          "scene_merge_quantile": 0.75,
+          "scene_gap_break_s": 8.0,
+          "scene_max_s": 180.0,
+          "sample_fps": 2.0,
+          "merge_similarity": 0.86,
+          "desc_compat_min": 0.6,
+          "min_cluster_size": 5,
+          "act_range": [8, 12],
+          "frames_per_scene": 4,
+          "card_prompt": "v-film-card@1.0",
+          "act_prompt": "v-film-act@1.0",
+          "detector_conf": 0.15,
+          "detector_nms": 0.45,
+          "card_max_tokens": 240,
+          "card_parse_attempts": 2,
+          "card_http_retries": 0,
+          "film_budget_calls_default": 240,
+          "film_budget_wall_min_default": 90,
+          "source_formula_90s": {
+            "shots_range": [10, 25],
+            "scenes_range": [1, 2],
+            "vlm_calls_range_projected": [1, 2],
+            "wall_min_range": [0, 1],
+            "tokens_in_range": [12500, 25000],
+            "note": "platform/film_api.estimate_build 的线性外推，不是实测，也不保证结构门槛"
+          },
+          "this_preflight_structural_gate": "必须恰好 scenes=2 才能形成幕且控制最小成本；否则在卡片前停止，不能称全量"
+        },
+        "cache_fingerprint_items": {
+          "keyframe_cache_version": "kf_v2_midms_sha8",
+          "keyframe_key": "shot index + midpoint_ms + JPEG sha8；中点容差 50ms；legacy kf_00000.jpg 必须忽略",
+          "config_fingerprint": "视频 hash + INDEX_SCHEMA + pack(id/version + FILM 全参数) + film_budget_calls/wall_min",
+          "run_identity": "新 DB、新 var dir、新帧目录；关键帧 reused/extracted/stitched/legacy_ignored 分列",
+          "cards": "不使用旧 card_run.json 或旧 act_titles.json；每场景实际帧/PTS/请求/响应/attempts/token 留账",
+          "warning": "scripts/film_cards.py 的旧 kf_%05d 路径不能替代内容寻址帧；必须传 --video-path 以生成场景帧"
+        }
+      },
+      "estimated_model_calls": {
+        "conditional_nominal": 3,
+        "conditional_cap": 5,
+        "formula": "S=2 时：2 个场景卡 + 1 次幕标题；每个卡片解析失败可再试 1 次，故物理上限 2S+1=5",
+        "source_formula_projected": "1–2（不含幕标题，且不代表结构可行）",
+        "historical_reference_only": "177 次卡片 + 1 次幕标题（另一部 92min 片，不可线性当本次）",
+        "http_attempt_cap": 5,
+        "note": "film_cards RunConfig.max_retries=0，卡片每次解析尝试只发 1 次 HTTP；幕标题入口当前 missing，故总额仍是有条件值"
+      },
+      "estimated_input_tokens": {
+        "current": "unknown",
+        "source_formula_range": [12500, 25000],
+        "historical_92min_cards_reference": 157353,
+        "historical_92min_act_titles_reference": 2112,
+        "recommended_cap": 25000
+      },
+      "estimated_output_tokens": {
+        "current": "unknown",
+        "historical_92min_cards_reference": 14271,
+        "historical_92min_act_titles_reference": 94,
+        "recommended_cap": 1860,
+        "cap_basis": "2 场景 × 2 解析尝试 × 240 + 幕标题 max 900；不是实际输出估计"
+      },
+      "max_frames": {"per_scene_card": 4, "total_card_frames_conditional": 8, "keyframe_per_shot": 1},
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "source_formula_range_min": [0, 1],
+        "historical_92min_cards_wall_s": 356.5,
+        "historical_92min_act_titles_wall_s": 2.13,
+        "recommended_cap": 5400,
+        "cap_basis": "film_budget_wall_min=90 的现有默认熔断；不是最小片耗时估计"
+      },
+      "estimated_storage_bytes": "unknown",
+      "retry_limit": {
+        "whole_unit_retries": 0,
+        "card_parse_retries_per_scene": 1,
+        "card_http_retries": 0,
+        "keyframe_offset_retries": "±1s/±2s 后精确 seek，全部留 fallback 记录",
+        "structural_retry_or_best_of_n": false
+      },
+      "total_circuit_breaker": {
+        "orchestrator_calls_conditional": 5,
+        "http_attempts_conditional": 5,
+        "input_tokens": 25000,
+        "output_tokens": 1860,
+        "serial_wall_s": 5400,
+        "storage_bytes": "unknown",
+        "amount": "unknown",
+        "action": "幕标题入口或结构预检未过则 BLOCKED，不启动卡片；付费后失败保留所有场景、卡片、成本和未做阶段"
+      },
+      "required_actual_capture": [
+        "逐阶段 stage_status、shots/scenes/characters/relations/acts/assemble 的完成证据，不能只读 status=ready",
+        "镜头归属、场景归属、角色簇/质心维数、三类关系及证据帧落地",
+        "cards_ok>0 且全部 2 场景卡片终态；parse_failed/low_evidence/degraded_skipped 分列",
+        "幕段/act_id 回填、孤儿数、幕标题实际请求/响应/模型/token 与新 act_titles.json SHA",
+        "逐阶段真实 CPU、ffmpeg decode、模型、wall、存储；cost_json.cpu_s 只能标阶段墙钟，不能冒称 CPU",
+        "任何未完成阶段、fallback、缓存命中和失败成本"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current",
+          "path": "var/tasks/film_xcw/card_run.json + act_titles.json + specs/040-film-narrative-index/validation.md §1.9/2.2",
+          "cards": 177,
+          "card_input_tokens": 157353,
+          "card_output_tokens": 14271,
+          "card_wall_s": 356.5,
+          "act_title_calls": 1,
+          "act_title_input_tokens": 2112,
+          "act_title_output_tokens": 94,
+          "act_title_wall_s": 2.13
+        },
+        {
+          "evidence_class": "historical_incomplete_not_full_chain",
+          "path": "specs/040-film-narrative-index/validation.md §9.4",
+          "note": "刘三姐 run_build 曾 cards_ok=0 且幕标题未生成，不能作为本次全量证据。"
+        }
+      ]
+    },
+    {
+      "unit_id": "unified_dialogue",
+      "attempt_ids": ["unified-dialogue-current-react-tools-delivery"],
+      "planned_attempt_count": 1,
+      "readiness": "CONDITIONAL_APPROVAL",
+      "media": {
+        "catalog_id": "jilin_42_583",
+        "reason": "真实 ReAct 对话需要视觉、检测、测量和一次真实文件交付；复用同一路口短片可减少媒体与历史参照种类。"
+      },
+      "execution": {
+        "entrypoint": "通过当前平台 agent handle_turn / PanoptesAgentRuntime 的真实 openjiuwen ReAct；本次不启动浏览器。可用 CLI/API 只读调用外壳，但不得使用 mock/Stub/deterministic fallback。",
+        "mode": "一轮真实 ReAct，必须含 inspect_video_window 的一次视觉、detect_window、measure_gap_window、crop_window 的一次真实 MP4 交付；缺任一即失败",
+        "required_user_prompt": "第 21 秒附近放大看车辆与最小间隙，并裁出 20–22 秒片段作为文件交付；只描述可见证据，不把像素间隙当碰撞结论。",
+        "source_fingerprints": {
+          "src/panoptes/agent/core.py": "70fc970ba524117ec1cdc6f9a1d361951a6297a8391e59541f60b0d4940dca41",
+          "src/panoptes/agent/agent_runtime.py": "4c0f8a30d1dde7752c6f8a4e19650c2673be05b5bdc5bb65b0d21a8f5396bef3",
+          "src/panoptes/agent/eyes.py": "718e6897b45859b10b5631e247cf7288677836784e55ae1befec8418d8fd9e0c",
+          "src/panoptes/agent/eyes_tools.py": "b5f43b1853e98c30c3ef3c636269d0148314b96bee7557e130f412b72395b91d",
+          "src/panoptes/agent/harness/budget.py": "9a5482240840ee652c1551726f6916f87b2096d204870713a410ff5289f4306d",
+          "src/panoptes/agent/harness/specs.py": "e74da343646a2a536a078750e72ee44da1bc6df7ec8bf77ff376434da2ae8082",
+          "src/panoptes/agent/loop/media_tools.py": "c4dc4aeefabf1356d8f5f2f501078c4fb9c7b8fe64eb0d20f2656f87c2bc0a38",
+          "src/panoptes/agent/loop/artifact_tools.py": "ebd91342405c225e163a655c208a4841dce3acc4d624063d475a80123a326690",
+          "src/panoptes/agent/loop/governor.py": "53b54885cdb230435299a73df682a16aba33ac2b40968962485bd8112b4fa30e",
+          "src/panoptes/agent/loop/fingerprint.py": "caeaca5e33500aaefc5bf4af5d85574befcfd8ca88c88116aa0aaaa0743916a9",
+          "src/panoptes/media/frame_cache.py": "e7d646092a5f5d699e7c32ca7d695d7ffa9fb83f3e89d6d015495d27ea4e117e",
+          "src/panoptes/media/frames.py": "a2fb0e34fde6d3a223518b29d4b2972f8f064b4499ef6cb12844746834f16d88",
+          "src/panoptes/agent/roi_focus.py": "41d45afeaeb9c18be541fe71dfcd28a7ffb1fb5218ac57712da81e7e42c83d25",
+          "src/panoptes/llm/client.py": "e5d88b900e3ada014322d62448d925a5a624586a16680ac0de341e470e1fc69a",
+          "src/panoptes/config.py": "07993e54495716be8dca3e239fd3745abc75e61f7d35bce07422e82912a116ff"
+        },
+        "weights": ["current_capture.weights.yolox_s.onnx"],
+        "ffmpeg_parameters": {
+          "visual": "zoom/dense 一次，默认 12 帧、宽 640；直接视觉 max_tokens=700 timeout=40s max_retries=0",
+          "detect": "6 帧，YOLOX conf=0.25，method=yolox_s_coco_640",
+          "measure": "8 帧，method=bbox_gap_pixel_heuristic，未标定",
+          "delivery": "crop 20–22s，libx264 preset=veryfast crf=23 pix_fmt=yuv420p -an，输出真实 MP4，工具 timeout=300s"
+        },
+        "parameters": {
+          "agent_react_plan": true,
+          "agent_max_iterations": 10,
+          "agent_max_tool_calls": 12,
+          "run_timeout_s": 130,
+          "agent_max_evidence_calls_this_preflight": 1,
+          "default_evidence_frames": 12,
+          "evidence_frames_cap": 48,
+          "detect_frames": 6,
+          "measure_frames": 8,
+          "delivery_window_s": [20.0, 22.0],
+          "scene_window_cap_s": 8.0,
+          "required_tool_classes": ["visual inspect", "local detect", "local measure", "real file delivery"],
+          "fallback_allowed_for_success": false
+        },
+        "cache_fingerprint_items": {
+          "frame_cache_version": "frame-cache@1",
+          "frame_cache_key": "kind + file(path,size,mtime_ns) + 全部像素参数；本次使用新 PANOPTES_FRAME_CACHE_DIR，禁止读旧帧",
+          "seven_fingerprint_items": "content_sha256/timebase/index/criteria/model/tools/prompt；缺一项必须标 unknown 或失效",
+          "semantic_cache": "不把旧 EvidenceUnit/旧模型答案当当前结果；直接视觉与工具内调用仍单独记账",
+          "delivery": "真实文件存在、类型、大小、源媒体/窗口/区域、SHA-256、可解码性和属主"
+        }
+      },
+      "estimated_model_calls": {
+        "conditional_nominal": 7,
+        "nominal_formula": "1 次 pre-plan + 1 次 ReAct inspect 迭代 + 1 次工具内视觉 + detect/measure/crop 各 1 次 ReAct 迭代 + 1 次最终回答",
+        "recommended_logical_cap": 12,
+        "cap_formula": "1 次 pre-plan + 最多 10 次 ReAct 迭代 + 1 次工具内视觉",
+        "http_attempt_cap": "unknown（ReAct SDK 重试策略未能从当前仓库静态确定）",
+        "note": "HarnessRuntime 对整轮 observe_model 一次，内部实际 AFTER_MODEL_CALL 次数必须逐条留痕；不得把 1 次整轮记账写成只有 1 次模型调用。"
+      },
+      "estimated_input_tokens": {
+        "current": "unknown",
+        "recommended_cap": 120000,
+        "cap_basis": "现有 investigation fast=120000 预算档作为建议上限；当前 ReAct HarnessBudget 并未强制该 token 上限，需要执行外壳熔断"
+      },
+      "estimated_output_tokens": {
+        "current": "unknown",
+        "direct_visual_max": 700,
+        "preplan_max": 220,
+        "react_final_max": "unknown",
+        "historical_large_run_reference_not_comparable": "104302 in / 4715 out（11 次取证网球长例，不用于本次估算）"
+      },
+      "max_frames": {
+        "visual_planned": 12,
+        "visual_hard_cap": 48,
+        "detect": 6,
+        "measure": 8,
+        "crop_delivery": "按 2s 源窗口解码，非模型输入"
+      },
+      "estimated_cpu_s": "unknown",
+      "estimated_decode_s": "unknown",
+      "estimated_serial_wall_s": {
+        "current": "unknown",
+        "historical_three_tool_reference": 25.6,
+        "historical_old_ocr_failure_reference": 122.0,
+        "recommended_cap": 130,
+        "cap_basis": "当前带取证工具的 run_timeout=130s；超时即失败，不回退补成功"
+      },
+      "estimated_storage_bytes": "unknown",
+      "retry_limit": {
+        "whole_dialogue_retries": 0,
+        "direct_visual_additional_retries": 0,
+        "direct_visual_attempts": 1,
+        "preplan_additional_retries": 0,
+        "react_sdk_retries": "unknown",
+        "no_second_turn_to_patch_missing_tools": true
+      },
+      "total_circuit_breaker": {
+        "logical_model_calls": 12,
+        "http_attempts": "unknown",
+        "input_tokens": 120000,
+        "output_tokens": "unknown",
+        "serial_wall_s": 130,
+        "storage_bytes": "unknown",
+        "amount": "unknown",
+        "action": "超时/漏工具/交付缺失/回退均标 failed，保留已有观察、成本和未做项；不得转成普通聊天成功"
+      },
+      "required_actual_capture": [
+        "每轮 ReAct AFTER_MODEL_CALL、pre-plan、系统建议、实际工具序列与每步 args/why/budget_left/coverage_delta",
+        "inspect 的实际源帧 PTS/时间戳、直接视觉 token；detect/measure 的本地模型、参数和 CPU/decode",
+        "交付 MP4 的存在性、类型、时长、尺寸、源窗口、SHA-256 和可解码性",
+        "所有失败、超时、回退 engine/fallback_reason、未看和未交付项",
+        "直接与工具内模型成本分别汇总；缺 usage 时 unknown，不能写 0"
+      ],
+      "historical_references": [
+        {
+          "evidence_class": "historical_REAL_RUN_non_current",
+          "path": "specs/027-p2-readonly-tools/validation.md §3",
+          "wall_s_old_ocr": 122.0,
+          "wall_s_direct_ocr": 25.6,
+          "note": "历史三工具对话未含本次真实文件交付，token 未记录；不能当本次完整成本。"
+        }
+      ]
+    }
+  ],
+  "conditional_total_budget": {
+    "physical_units": 8,
+    "planned_attempts": 9,
+    "attempt_formula": "traffic 1 + flow_stats 2 + zone 1 + rail 1 + superpod_video 1 + superpod_image 1 + film_build 1 + unified_dialogue 1 = 9",
+    "orchestrator_model_call_cap": 56,
+    "orchestrator_call_cap_formula": "traffic 30 + flow_stats 0 + zone 3 + rail 3 + superpod_video 2 + superpod_image 1 + film_build 5 + unified_dialogue 12 = 56",
+    "http_attempt_cap": "unknown（ReAct SDK 重试策略未知；其他单元的已知尝试上限不能假装覆盖它）",
+    "input_token_cap": 1949000,
+    "input_token_cap_formula": "traffic 600000 + flow_stats 0 + zone 400000 + rail 400000 + superpod_video 4000 + superpod_image 400000 + film_build 25000 + unified_dialogue 120000 = 1949000",
+    "output_token_cap": "unknown（traffic 与 unified_dialogue 的总输出无法从当前配置确定）",
+    "cpu_s": "unknown",
+    "decode_s": "unknown",
+    "serial_wall_cap_s": 9831.4,
+    "serial_wall_cap_formula": "traffic 1060 + flow_stats(A+B) 1596.4 + zone 283.8 + rail 161.2 + superpod_video 600 + superpod_image 600 + film_build 5400 + unified_dialogue 130 = 9831.4",
+    "storage_cap_bytes": "unknown（superpod video/image、film_build、unified_dialogue 无可靠当前产物估算）",
+    "known_storage_reference_subtotal_bytes": 294513996,
+    "known_storage_reference_formula": "traffic 11409366 + flow A 133753742 + flow B 133753742 + zone 5882788 + rail 9714358 = 294513996；只是历史目录字节之和，不是总预算",
+    "amount": "unknown",
+    "price_input": "unknown",
+    "price_output": "unknown",
+    "price_other_calls": "unknown",
+    "currency": "unknown",
+    "condition": "仅在 film_build 阻塞被解除且所有单元获批时成立；任何条件变化都必须重算，不允许沿用 56/1949000/9831.4 作为实际用量"
+  },
+  "failure_denominator_policy": {
+    "planned_units_denominator": 8,
+    "planned_attempts_denominator": 9,
+    "before_any_attempt": "缺模型、缺媒体、无效清单、缺权重、film 幕标题入口缺失、授权未确认均标 BLOCKED，不发布成功率，不把 BLOCKED 写成 0 分。",
+    "after_attempt_started": "异常、超时、非法输出、路由/回退、取消、漏必需工具、缺必需产物、结构预检失败、diff 非空、cost/coverage 不完整均保留在分母并标 failed；不得改写成未检出、未发生或删除该案例。",
+    "flow_stats_special": "A/B 两次都是独立计划 attempt；任一失败或确定性 diff 非空，该对应 attempt failed，不能只留成功一次。",
+    "film_special": "结构预检在第一次 VLM 前失败仍保留 film_build 单元的失败记录与已消耗本地成本；cards_ok=0、缺幕标题、缺角色/关系阶段均不算全量。",
+    "cost_retention": "失败、取消和迟到响应已产生的模型调用、token、CPU、decode、wall、存储必须保留；未知字段保持 unknown，不能通过失败把成本清零。",
+    "no_best_of_n": "不追加整单元重试或从多次结果挑最佳；只有源码内已登记的有限重试和 flow_stats 的一次协议确定性重跑允许发生。",
+    "partial_artifacts": "部分事件、覆盖、观测、台账、帧、成本、交付清单及 SHA 必须保留；缺失产物显式标 missing，不能伪造空文件。",
+    "blocked_vs_failed": "整体运行前的预检失败=BLOCKED；运行开始后的单单元失败=failed 且留分母。",
+    "undefined_rates": "成功率/成本成功率在分母为 0 或必需字段缺失时为 null/unknown，不能写 0；本预演不发布任何质量率。"
+  },
+  "run_evidence_requirements": {
+    "per_attempt_identity": [
+      "unit_id/attempt_id/run_id/parent_run_id/开始结束/终态/失败原因",
+      "当前 dirty git commit + 全量源码 SHA + 权重 SHA + ffmpeg/ffprobe 版本与 SHA + 模型快照 + Python 包锁",
+      "输入媒体全量 SHA、实际源帧序号/PTS/timebase/seek error、区域/参数/提示词版本/缓存键",
+      "planned 与 executed 严格分离；只把实际 executed 当完成"
+    ],
+    "per_invocation": [
+      "实际 tool/args/why/expected_gain/budget_left/coverage_delta/开始结束/重试/错误",
+      "直接 ReAct 模型调用与工具内 VLM 分别记录，含模型、prompt_version、input/output token、帧清单、载荷字节、原始响应和截断",
+      "缓存 hit/miss/source_run_id；命中不计新调用或新证据",
+      "本地检测/跟踪/测量的模型、权重、参数、CPU、decode、输出和有效性"
+    ],
+    "per_delivery": [
+      "实际文件存在性、类型、字节、SHA-256、可解码性、属主和源媒体/窗口/参数",
+      "报告、事件、台账、覆盖、轨迹、模型原话、成本、失败和未看范围",
+      "缺失交付显式 missing，不以文字摘要替代"
+    ],
+    "accounting": [
+      "进程 user+system CPU 秒与 ffmpeg 子进程 decode 秒分别测量；没有测量则 unknown",
+      "串行等效 wall=所有工作项耗时求和；真实并行 wall 另列，不能混为 p95",
+      "输出存储按新产物实际字节；共享预处理单独列，不能重复计",
+      "失败和重试成本与成功成本同口径汇总，金额/单价未知始终 unknown"
+    ]
+  },
+  "unresolved_items": [
+    "当前有效模型快照、网关非敏感指纹、模型输入/输出/其他调用单价和金额均为 unknown。",
+    "所有单元当前实际 token、CPU 秒、纯 decode 秒和存储均无法由静态历史准确确定；历史目录字节只作参考。",
+    "traffic 的当前 P3=160 与宪法/043 叙事 90 帧冲突未解决，不能宣称该配置合规。",
+    "film_build 的幕标题执行入口当前 missing；90 秒片的场景数、角色簇、关系与全阶段完成性未知，单元保持 BLOCKED。",
+    "superpod 视频没有真实窗口模型成本历史；其 250 token/帧只是源码启发式，不是实际网关计量。",
+    "superpod 图像的候选数与 token 依赖当前检测结果；历史 11 次调用和同 tile 538/178 仅参考。",
+    "ReAct SDK 的内部重试策略和每轮实际 AFTER_MODEL_CALL 次数未知；需要真实 trace 与网关 usage，不能用整轮一次记账代替。",
+    "zone/rail 的免费信号区间数未知；模型调用只能是 0–3 的条件范围。",
+    "Python 包锁、ffmpeg 动态库、操作系统与模型提供方运行时指纹未完整冻结。",
+    "所有授权/许可与素材用途须由用户最终确认；本预演只读取既有登记，未作法律审查。",
+    "本预演没有 REAL_RUN、当前同指纹成本或 parity 结果，T005 仍 BLOCKED。"
+  ]
+}

@@ -1,0 +1,43 @@
+---
+title: "08 · 前端交互：打开页 → 左包栏 → 画布 → 检查器 → 指令/轮询 → diff → 应用 → 版本 → 运行 trace"
+---
+flowchart TB
+  OPEN["<span style='color:#E892B0 !important'>●</span> <b>打开 playbook.html</b><br/><span class='nl-meta'>零构建；当前用演示数据（示例数据 徽章）</span>"]
+  LEFT["<span style='color:#E892B0 !important'>●</span> <b>左栏 · 6 个技能包</b><br/><span class='nl-meta'>状态 / GT / 最近评测；点击切换</span>"]
+  CANVAS["<span style='color:#5B9BD5 !important'>●</span> <b>画布 · 分层 DAG</b><br/><span class='nl-meta'>节点卡：layer / operator / 成本档 / Claim 上限</span>"]
+  PICK["<span style='color:#5B9BD5 !important'>●</span> <b>点节点 → 检查器</b><br/><span class='nl-meta'>tabs：解释 / 修改 / 校验 / 数据集</span>"]
+  ASK["<span style='color:#8B7BD8 !important'>●</span> <b>输入坞指令</b><br/><span class='nl-meta'>一句话改流程；不阻塞切版本、看节点</span>"]
+  JOB["<span style='color:#5B9BD5 !important'>●</span> <b>后台作业 + 轮询</b><br/><span class='nl-meta'>状态行：读取 IR → 生成补丁 → 校验 → dry-run</span>"]
+  DIFF["<span style='color:#4FAE96 !important'>●</span> <b>语义 diff 预览</b><br/><span class='nl-meta'>字段级前后值；不直接改代码</span>"]
+  APPLY["<span style='color:#5B9BD5 !important'>●</span> <b>应用并重跑校验</b><br/><span class='nl-meta'>整体校验不过 → 不半应用</span>"]
+  VER["<span style='color:#E892B0 !important'>●</span> <b>切换版本查看</b><br/><span class='nl-meta'>v1.2 草稿 / v1.1 影子 / v1.0 已发布</span>"]
+  RUN["<span style='color:#5B9BD5 !important'>●</span> <b>发起运行</b><br/><span class='nl-meta'>任务提交时 pin 版本；进度轮询</span>"]
+  TRACE["<span style='color:#8B7BD8 !important'>●</span> <b>运行视图 · trace</b><br/><span class='nl-meta'>逐节点状态/窗口/成本/覆盖/降级</span>"]
+  PROOF["<span style='color:#4FAE96 !important'>●</span> <b>Claim → 证据跳转</b><br/><span class='nl-meta'>帧区间 + 测量值 + 模型原话；未看区间列出</span>"]
+
+  LEG["<b>图例</b>　<span style='color:#E892B0 !important'>●</span>页面/版本　<span style='color:#4FAE96 !important'>●</span>差异/证据　<span style='color:#8B7BD8 !important'>●</span>模型/观测<br/><span style='color:#5B9BD5 !important'>●</span>交互/异步　实线 用户路径　虚线 可选/回退"]
+
+  OPEN -->|"默认加载最近版本"| LEFT
+  LEFT -->|"选包"| CANVAS
+  CANVAS -->|"点节点"| PICK
+  PICK -->|"写指令"| ASK
+  ASK -->|"异步作业"| JOB
+  JOB -->|"完成"| DIFF
+  DIFF -->|"作者确认"| APPLY
+  APPLY -->|"产生新版本"| VER
+  VER -->|"提交任务"| RUN
+  RUN -->|"运行结束"| TRACE
+  TRACE -->|"点 Claim"| PROOF
+  DIFF -.->|"取消 → 保留原版本"| PICK
+
+  classDef entry fill:#FDF1F5,stroke:#E892B0,color:#1D2433;
+  classDef measure fill:#EAF6F2,stroke:#4FAE96,color:#1D2433;
+  classDef semantic fill:#F1EEFB,stroke:#8B7BD8,color:#1D2433;
+  classDef async fill:#EAF1FA,stroke:#5B9BD5,color:#1D2433;
+  classDef neutral fill:#FFFFFF,stroke:#E2E4E9,color:#1D2433;
+
+  class OPEN,LEFT,VER entry
+  class DIFF,PROOF measure
+  class ASK,TRACE semantic
+  class CANVAS,PICK,JOB,APPLY,RUN async
+  class LEG neutral

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/046/reducer-and-handles.schema.json",
+  "title": "046 WorkingSet Reducer Delta and Addressable Target Handles",
+  "description": "Contracts for deterministic perception-to-EntityGraph reduction (closing 043 T186) and cross-tool lightweight target handle addressing.",
+  "$defs": {
+    "TargetHandle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle_id", "handle_kind", "source_id", "t_s", "bbox_xyxy", "coordinate_space", "observation_id"],
+      "properties": {
+        "handle_id": {"type": "string", "minLength": 1},
+        "handle_kind": {"type": "string", "enum": ["tracklet", "entity"]},
+        "source_id": {"type": "string", "minLength": 1},
+        "t_s": {"type": "number", "minimum": 0},
+        "bbox_xyxy": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {"type": "number"}
+        },
+        "coordinate_space": {"type": "string", "enum": ["pixel_xyxy", "normalized_xyxy"]},
+        "label": {"type": "string"},
+        "observation_id": {"type": "string", "pattern": "^obs_[A-Za-z0-9_-]+$"}
+      }
+    },
+    "ReducerCountDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["detection_count", "unique_tracklet_count", "candidate_entity_count", "dedupe_policy", "fragmentation_policy"],
+      "properties": {
+        "detection_count": {"type": ["integer", "null"], "minimum": 0},
+        "unique_tracklet_count": {"type": ["integer", "null"], "minimum": 0},
+        "candidate_entity_count": {"type": ["integer", "null"], "minimum": 0},
+        "unique_entity_count": {"type": ["integer", "null"], "minimum": 0},
+        "dedupe_policy": {"type": "string", "minLength": 1},
+        "fragmentation_policy": {"type": "string", "minLength": 1}
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entity_graph_revision", "count_semantics", "added_tracklet_ids", "added_entity_ids", "handles"],
+  "properties": {
+    "entity_graph_revision": {"type": "integer", "minimum": 1},
+    "count_semantics": {"$ref": "#/$defs/ReducerCountDelta"},
+    "added_tracklet_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "added_entity_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "handles": {"type": "array", "items": {"$ref": "#/$defs/TargetHandle"}}
+  }
+}

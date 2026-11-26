@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Arts · 四A架构现状（已实现 / 部分实现 / 规划）</title>
+<style>
+  :root {
+    --font-size-base: 13px;
+    --foreground: #18202b;
+    --muted-foreground: #657184;
+    --border: #dde2ea;
+    --card: #ffffff;
+    --muted: #f1f3f7;
+    --primary: #2f6fed;
+    --ok: #2f855a;
+    --part: #b7791f;
+    --plan: #7c3aed;
+    --s1: #64748b; --s2: #b7791f; --s3: #2f855a; --s4: #7c3aed; --s5: #db2777; --s6: #0e7490;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --foreground: #e7ebf2; --muted-foreground: #96a0b2; --border: #29303c;
+      --card: #12161d; --muted: #1a1f28; --primary: #7aa2ff;
+      --ok: #68d391; --part: #f6ad55; --plan: #b794f4;
+      --s1: #94a3b8; --s2: #f6ad55; --s3: #68d391; --s4: #b794f4; --s5: #f687b3; --s6: #4fd1c5;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: #f4f6f9; }
+  body {
+    margin: 0; padding: 18px 16px 26px;
+    background: #f4f6f9; color: var(--foreground);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-color-scheme: dark) { html, body { background: #0b0e13; } }
+  #panoptes-viz {
+    max-width: 1580px; margin: 0 auto; padding: 20px 24px 22px;
+    min-height: calc(100vh - 46px);
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: 0 14px 44px rgba(15, 23, 42, .07);
+  }
+  #panoptes-viz a { color: var(--primary); text-decoration: none; }
+  #panoptes-viz a:hover { text-decoration: underline; }
+  #panoptes-viz code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .92em; padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, var(--muted) 80%, transparent); overflow-wrap: anywhere;
+  }
+  #panoptes-viz .pv-header {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 6px 14px; padding: 0 0 10px; border-bottom: 1px solid var(--border);
+  }
+  #panoptes-viz .pv-kicker { margin: 0 0 3px; color: var(--muted-foreground); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  #panoptes-viz h1 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; }
+  #panoptes-viz .pv-sub { margin: 0; max-width: 76ch; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+
+  /* 单行图例 */
+  #panoptes-viz .pv-legendline {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
+    margin: 8px 0 10px; color: var(--muted-foreground); font-size: 11.5px;
+  }
+  #panoptes-viz .pv-legendline .k { font-weight: 600; color: var(--foreground); }
+  #panoptes-viz .st { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  #panoptes-viz .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  #panoptes-viz .st.part::before { background: var(--part); }
+  #panoptes-viz .st.plan::before { background: transparent; border: 1.5px solid var(--plan); width: 5px; height: 5px; }
+
+  /* Tabs */
+  #panoptes-viz .pv-tabs { margin: 0 0 12px; }
+  #panoptes-viz .nav { display: flex; flex-wrap: wrap; gap: 5px; }
+  #panoptes-viz .nav-link {
+    appearance: none; border: 1px solid var(--border); background: transparent;
+    color: var(--muted-foreground); border-radius: 999px; padding: 5px 12px;
+    font: inherit; font-size: 12.5px; line-height: 1.25; cursor: pointer;
+  }
+  #panoptes-viz .nav-link:hover { color: var(--foreground); border-color: color-mix(in srgb, var(--foreground) 25%, var(--border)); }
+  #panoptes-viz .nav-link.active { background: var(--foreground); color: var(--card); border-color: var(--foreground); }
+  #panoptes-viz .nav-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  #panoptes-viz [role="tabpanel"][hidden] { display: none !important; }
+  #panoptes-viz .pv-panel { min-width: 0; }
+  #panoptes-viz .pv-section-title { margin: 0 0 2px; font-size: 14px; font-weight: 600; }
+  #panoptes-viz .pv-section-sub { margin: 0 0 10px; color: var(--muted-foreground); font-size: 12px; line-height: 1.55; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+  #panoptes-viz .pv-section-sub .stat { white-space: nowrap; }
+
+  /* 分层主图（沿用目标架构图语言） */
+  #panoptes-viz .pv-arch-layout {
+    display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 18px; align-items: start;
+  }
+  @media (max-width: 1180px) { #panoptes-viz .pv-arch-layout { grid-template-columns: minmax(0, 1fr); } }
+  #panoptes-viz .pv-layer { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+  @media (max-width: 720px) { #panoptes-viz .pv-layer { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+  #panoptes-viz .pv-layer-label {
+    display: flex; align-items: center; color: var(--muted-foreground);
+    font-size: 12px; line-height: 1.35; padding: 6px 0;
+  }
+  #panoptes-viz .pv-nodes { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+  #panoptes-viz .pv-skills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #panoptes-viz .pv-node {
+    position: relative; min-width: 0; flex: 1 1 148px;
+    padding: 8px 10px 7px; border: 1px solid var(--border); border-radius: 10px;
+    background: color-mix(in srgb, var(--s1) 6%, transparent); line-height: 1.35;
+  }
+  #panoptes-viz .r1 .pv-node { background: color-mix(in srgb, var(--s1) 6%, transparent); }
+  #panoptes-viz .r2 .pv-node { background: color-mix(in srgb, var(--s2) 7%, transparent); }
+  #panoptes-viz .r3 .pv-node { background: color-mix(in srgb, var(--s3) 7%, transparent); }
+  #panoptes-viz .r4 .pv-node { background: color-mix(in srgb, var(--s4) 7%, transparent); }
+  #panoptes-viz .r5 .pv-node { background: color-mix(in srgb, var(--s5) 7%, transparent); }
+  #panoptes-viz .r6 .pv-node { background: color-mix(in srgb, var(--s6) 7%, transparent); }
+  #panoptes-viz .pv-node strong { display: block; font-weight: 600; font-size: 12.5px; padding-right: 46px; overflow-wrap: break-word; }
+  #panoptes-viz .pv-node span { display: block; margin-top: 2px; color: var(--muted-foreground); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+  #panoptes-viz .pv-node .badge {
+    position: absolute; top: 8px; right: 9px;
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; line-height: 1.3; white-space: nowrap; color: var(--ok);
+  }
+  #panoptes-viz .pv-node .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  #panoptes-viz .pv-node .badge.part { color: var(--part); }
+  #panoptes-viz .pv-node .badge.part::before { background: var(--part); }
+  #panoptes-viz .pv-node .badge.plan { color: color-mix(in srgb, var(--plan) 80%, var(--foreground)); }
+  #panoptes-viz .pv-node .badge.plan::before { background: transparent; border: 1.5px solid var(--plan); width: 4px; height: 4px; }
+  #panoptes-viz .pv-node.is-plan { border-style: dashed; background: color-mix(in srgb, var(--muted) 38%, transparent); }
+  #panoptes-viz .pv-arrow { display: flex; align-items: center; justify-content: center; height: 18px; color: var(--muted-foreground); font-size: 12px; line-height: 1; }
+  #panoptes-viz .pv-agent-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  #panoptes-viz .pv-agent-flow .pv-node { flex: 1 1 108px; }
+  #panoptes-viz .pv-flow-arrow { color: var(--muted-foreground); font-size: 12px; }
+  #panoptes-viz .pv-subrow { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  #panoptes-viz .pv-chip {
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px;
+    color: var(--muted-foreground); font-size: 11px; line-height: 1.35;
+  }
+  #panoptes-viz .pv-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: 0 0 auto; }
+  #panoptes-viz .pv-chip.part::before { background: var(--part); }
+  #panoptes-viz .pv-chip.plan::before { background: transparent; border: 1.5px solid var(--plan); }
+  #panoptes-viz .pv-chip b { font-weight: 600; color: var(--foreground); }
+
+  /* 右侧原则栏 */
+  #panoptes-viz .pv-principles {
+    display: grid; gap: 9px; padding: 12px 14px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent);
+  }
+  #panoptes-viz .pv-principles h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  #panoptes-viz .pv-principles .score-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  #panoptes-viz .score-card {
+    padding: 8px 9px 7px; border: 1px solid var(--border); border-radius: 9px; background: var(--card);
+  }
+  #panoptes-viz .score-num { font-size: 19px; font-weight: 600; line-height: 1.1; color: var(--ok); }
+  #panoptes-viz .score-card.part .score-num { color: var(--part); }
+  #panoptes-viz .score-card.plan .score-num { color: var(--plan); }
+  #panoptes-viz .score-label { color: var(--muted-foreground); font-size: 10.5px; line-height: 1.4; margin-top: 2px; }
+  #panoptes-viz .pv-principles ul { margin: 0; padding-left: 15px; color: var(--muted-foreground); font-size: 11.5px; line-height: 1.6; }
+  #panoptes-viz .pv-principles li { margin: 0 0 4px; }
+  #panoptes-viz .pv-principles li:last-child { margin-bottom: 0; }
+  #panoptes-viz .pv-principles .links { font-size: 11px; line-height: 1.7; color: var(--muted-foreground); }
+
+  /* 表格 */
+  #panoptes-viz .table-responsive { overflow-x: auto; }
+  #panoptes-viz .board { border: 1px solid var(--border); border-radius: 12px; padding: 2px 8px; background: var(--card); }
+  #panoptes-viz table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  #panoptes-viz th, #panoptes-viz td { padding: 5px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; line-height: 1.5; }
+  #panoptes-viz th { color: var(--muted-foreground); font-weight: 500; background: color-mix(in srgb, var(--muted) 55%, transparent); white-space: nowrap; }
+  #panoptes-viz tbody tr:last-child td { border-bottom: 0; }
+  #panoptes-viz td.ctr { text-align: center; white-space: nowrap; }
+  #panoptes-viz .pv-st { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); background: var(--card); }
+  #panoptes-viz .pv-st.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); background: color-mix(in srgb, var(--ok) 7%, var(--card)); }
+  #panoptes-viz .pv-st.part { color: var(--part); border-color: color-mix(in srgb, var(--part) 40%, var(--border)); background: color-mix(in srgb, var(--part) 7%, var(--card)); }
+  #panoptes-viz .pv-st.plan { color: var(--plan); border-color: color-mix(in srgb, var(--plan) 40%, var(--border)); background: color-mix(in srgb, var(--plan) 7%, var(--card)); }
+  #panoptes-viz .pv-note { color: var(--muted-foreground); font-size: 11.5px; line-height: 1.55; margin: 7px 0 0; }
+  #panoptes-viz .pv-callout {
+    margin-top: 10px; padding: 8px 11px; border-left: 3px solid var(--primary);
+    background: color-mix(in srgb, var(--primary) 7%, transparent);
+    color: var(--muted-foreground); font-size: 11.5px; line-height: 1.6;
+  }
+  #panoptes-viz .sect-gap { height: 14px; }
+  @media (max-width: 720px) {
+    #panoptes-viz { padding: 16px 14px 18px; }
+    #panoptes-viz .pv-node { flex: 1 1 100%; }
+    #panoptes-viz .pv-skills { grid-template-columns: 1fr; }
+  }
+
+  /* PDF/SVG 导出（1600×900 单页，供 PPT 使用） */
+  @media print {
+    @page { size: 1600px 900px; margin: 0; }
+    html, body { background: #fff !important; }
+    body { padding: 0; }
+    #panoptes-viz {
+      width: 1600px; max-width: none; height: auto; min-height: 0;
+      margin: 0; padding: 18px 26px 20px;
+      border: 0; border-radius: 0; box-shadow: none;
+    }
+    /* 打印时媒体查询可能按窗口宽求值，这里强制桌面布局 */
+    #panoptes-viz .pv-arch-layout { grid-template-columns: minmax(0, 1fr) 292px; }
+    #panoptes-viz .pv-layer { grid-template-columns: 82px minmax(0, 1fr); gap: 10px; }
+    #panoptes-viz .pv-node { flex: 1 1 148px; }
+    #panoptes-viz, #panoptes-viz * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div id="panoptes-viz">
+  <header class="pv-header">
+    <div>
+      <p class="pv-kicker">Video Arts · 四A架构 · 现状标注 · 2026-10-30</p>
+      <h1>四A架构现状：已实现 / 部分实现 / 规划</h1>
+    </div>
+    <p class="pv-sub">
+      依据 <code>AGENTS.md</code>「当前真实状态」+ 源码核对（2026-10-30）；完整边界见各 spec 的 <code>validation</code> 文档与 <a href="./architecture-4a.html#pv-panel-ov">总览页注记</a>。
+      蓝图见 <a href="./architecture.html">architecture.html</a>（目标架构，未标现状）。
+    </p>
+  </header>
+
+  <div class="pv-legendline" aria-label="状态图例">
+    <span class="k">状态</span>
+    <span class="st">已实现</span><span>有代码 + 测试/实跑证据（不等于质量达标）</span>
+    <span class="st part">部分实现</span><span>链路存在但有明确缺口（悬停卡片看注记）</span>
+    <span class="st plan">规划</span><span>仅存在于蓝图/spec，无代码</span>
+  </div>
+
+  <div class="nav nav-pills pv-tabs" role="tablist" aria-label="四A架构视图">
+    <button class="nav-link active" id="pv-tab-arch" role="tab" aria-controls="pv-panel-arch" aria-selected="true" type="button">整体架构</button>
+    <button class="nav-link" id="pv-tab-ov" role="tab" aria-controls="pv-panel-ov" aria-selected="false" type="button">总览与Spec对照</button>
+    <button class="nav-link" id="pv-tab-ba" role="tab" aria-controls="pv-panel-ba" aria-selected="false" type="button">BA 业务架构</button>
+    <button class="nav-link" id="pv-tab-da" role="tab" aria-controls="pv-panel-da" aria-selected="false" type="button">DA 数据架构</button>
+    <button class="nav-link" id="pv-tab-ia" role="tab" aria-controls="pv-panel-ia" aria-selected="false" type="button">IA 信息与集成</button>
+    <button class="nav-link" id="pv-tab-ta" role="tab" aria-controls="pv-panel-ta" aria-selected="false" type="button">TA 技术架构</button>
+  </div>
+
+  <!-- ==================== 整体架构 ==================== -->
+  <section id="pv-panel-arch" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-arch">
+    <h2 class="pv-section-title">整体架构：从入口到数据治理，逐层标状态</h2>
+    <p class="pv-section-sub">
+      <span>组件名按 <code>src/panoptes/</code> 真实命名；卡片悬停可看缺口注记全文。</span>
+      <span class="stat" data-stat></span>
+    </p>
+
+    <div class="pv-arch-layout">
+      <div>
+        <div class="pv-layer r1">
+          <div class="pv-layer-label">入口层</div>
+          <div class="pv-nodes">
+            <div class="pv-node" title="22 个静态页面；聊天单 Agent 模式 + 显式深度推理模式"><strong>Web 工作台</strong><span>22 页 · 对话 / 检索 / 任务 / 报告</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="/api/agent/chat、/api/search、/api/videos/{id}/segments|memory|zones、/api/agent/runs/{id}/trace、/api/superpod/runs、/api/index/space"><strong>REST API</strong><span>对话 / 检索 / 并行 / trace</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="panoptes 任务/检索/stats/zone/agent/eval/index 子命令"><strong>CLI</strong><span>任务 / agent / eval 子命令</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="mcp/server.py、a2a/agent.py 最小适配器；无官方 SDK 互通验证"><strong>MCP / A2A</strong><span>最小适配器 · 未验证互通</span><span class="badge part">部分</span></div>
+            <div class="pv-node" title="文本/图片/视频；同一会话追问沿用最近视频附件 context_video_id"><strong>多模态输入</strong><span>文 / 图 / 视频 · 会话视频沿用</span><span class="badge">已实现</span></div>
+          </div>
+        </div>
+        <div class="pv-arrow" aria-hidden="true">↓</div>
+
+        <div class="pv-layer r2">
+          <div class="pv-layer-label">Agent 层</div>
+          <div>
+            <div class="pv-agent-flow">
+              <div class="pv-node" title="A0–A4 意图/档位/计划确认；规则+模型双通道；宪法 IX：档位不是拒绝闸门"><strong>意图 A0–A4</strong><span>档位 · 计划确认</span><span class="badge">已实现</span></div>
+              <span class="pv-flow-arrow" aria-hidden="true">→</span>
+              <div class="pv-node" title="计划预览 + 用户确认；A3 确认后 RunRecord 关联 task_id"><strong>规划</strong><span>预览 · 确认 · 关联任务</span><span class="badge">已实现</span></div>
+              <span class="pv-flow-arrow" aria-hidden="true">→</span>
+              <div class="pv-node" title="Recipe 可声明可路由，但不驱动引擎内部阶段（A3 仍提交既有 P0–P6）；flow_stats 聊天执行桥待接"><strong>执行</strong><span>Recipe 路由 · 不驱动引擎</span><span class="badge part">部分</span></div>
+              <span class="pv-flow-arrow" aria-hidden="true">→</span>
+              <div class="pv-node" title="Observation/Claim/Provenance 落库与绑定；Claim 版本、覆盖声明、假前提门禁（单测覆盖）"><strong>证据</strong><span>Observation · Claim</span><span class="badge">已实现</span></div>
+              <span class="pv-flow-arrow" aria-hidden="true">→</span>
+              <div class="pv-node" title="答案/报告/引用组装；双语"><strong>合成</strong><span>答案 · 报告 · 引用</span><span class="badge">已实现</span></div>
+            </div>
+            <div class="pv-subrow">
+              <span class="pv-chip" title="012 分段记忆有；002 的跨轮上下文引擎未落地"><b>记忆</b>分段记忆 ◐</span>
+              <span class="pv-chip" title="三轮上限控制器（locate/observe/link/assess）；真实网关评测未跑"><b>深推理</b>三轮控制器 ✓</span>
+              <span class="pv-chip" title="角色/工具规格/策略/预算/会话/运行记录；agent_runs/steps/decisions 落库"><b>harness</b>策略 · 预算 · 轨迹 ✓</span>
+              <span class="pv-chip part" title="确认机制有；发起分析/导出/处置尚未做成 chat 工具，需 UI 确认"><b>写操作确认</b>chat 工具桥待接</span>
+            </div>
+          </div>
+        </div>
+        <div class="pv-arrow" aria-hidden="true">↓</div>
+
+        <div class="pv-layer r3">
+          <div class="pv-layer-label">能力层</div>
+          <div class="pv-nodes">
+            <div class="pv-node" title="retrieval/ 词法+视觉+RRF；search_tools.py 接入 agent"><strong>Search</strong><span>词法 + 视觉 + RRF</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="元数据/帧/片段/segments 索引/受权播放"><strong>Video</strong><span>帧 / 片段 / segments</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="检测/跟踪/几何/GrabCut 接触/OCR 有；D-FINE 权重未上、音频塔无"><strong>Perception</strong><span>检测 · 跟踪 · 接触</span><span class="badge part">部分</span></div>
+            <div class="pv-node" title="016：任务图/调度/双池/覆盖/成本/卫星切片；真实 Maxar 两幅吞吐已测（1/2/4/8 并发），平台图像入口（上传→受理→子进程）已通，但目标 GT、1 小时视频、真实浏览器/S3 未验证"><strong>Parallel / Superpod</strong><span>任务图 · tile · 覆盖</span><span class="badge part">部分</span></div>
+            <div class="pv-node is-plan" title="蓝图项，无实现"><strong>Knowledge</strong><span>法规 / SOP / 案例</span><span class="badge plan">规划</span></div>
+            <div class="pv-node is-plan" title="仅 water_level draft recipe；无传感接入"><strong>Sensor</strong><span>水位 / IoT / GIS</span><span class="badge plan">规划</span></div>
+            <div class="pv-node" title="confirmation.py 机制有；写操作 chat 工具桥未完成"><strong>Action</strong><span>提议 + 确认 · 桥未完</span><span class="badge part">部分</span></div>
+          </div>
+        </div>
+        <div class="pv-arrow" aria-hidden="true">↓</div>
+
+        <div class="pv-layer r4">
+          <div class="pv-layer-label">技能层</div>
+          <div class="pv-nodes pv-skills">
+            <div class="pv-node" title="L0→detect→review→measure→evidence→report"><strong>traffic.<wbr>deep_anomaly.v1</strong><span>L0→P2→P6 全链路</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="align→search→analyze→link→dossier；012 的 T7 多视频深推理未接"><strong>investigation.<wbr>multi_video.v1</strong><span>多视频 dossier</span><span class="badge">已实现</span></div>
+            <div class="pv-node is-plan" title="probe→measure→report，草案"><strong>water_level.<wbr>probe.v1</strong><span>水位草案</span><span class="badge plan">规划</span></div>
+            <div class="pv-node" title="统计意图自动路由；runtime 执行桥待接"><strong>flow_stats.<wbr>ledger.v1</strong><span>道口统计 · 桥待接</span><span class="badge part">部分</span></div>
+            <div class="pv-node" title="含 mode=monitoring 桥 + 默认示例区域"><strong>zone_intrusion.<wbr>watch.v1</strong><span>区域闯入 · 区域预设</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="016：Recipe 已登记；视频/图像可经 API/CLI/Web 提交（图像上传已接前端表单）；真实目标召回未标定"><strong>superpod.<wbr>scan.v1</strong><span>并行粗扫 · 视频/图像可提交</span><span class="badge part">部分</span></div>
+          </div>
+        </div>
+        <div class="pv-arrow" aria-hidden="true">↓</div>
+
+        <div class="pv-layer r5">
+          <div class="pv-layer-label">领域包</div>
+          <div class="pv-nodes">
+            <div class="pv-node" title="含抛洒物 / 逆行 / 事故识别 / 交通流统计 / 区域闯入 5 个场景包（Python 代码定义）"><strong>traffic</strong><span>5 场景包 · 交通全场景</span><span class="badge">已实现</span></div>
+            <div class="pv-node is-plan" title="packs/builtin/water_level.py 仅为草案；无传感接入"><strong>water_level</strong><span>草案（draft）</span><span class="badge plan">规划</span></div>
+            <div class="pv-node is-plan" title="安防 / 教育 / 体育 / 制造 / 巡检 / 内涝 / 人流：仅旧蓝图 pack 占位，无任何代码"><strong>其余 7 个领域</strong><span>安防 / 教育 / 体育 / 制造…</span><span class="badge plan">规划</span></div>
+          </div>
+        </div>
+        <div class="pv-arrow" aria-hidden="true">↓</div>
+
+        <div class="pv-layer r6">
+          <div class="pv-layer-label">数据与治理</div>
+          <div class="pv-nodes">
+            <div class="pv-node" title="omni_v1（embeddinggemma-2）文图同空间；词法+视觉 RRF；向量存 JSON 列，pgvector 未用"><strong>Retrieval Index</strong><span>omni_v1 · RRF · 迁移 V15</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="evidence/store.py + binder；Claim 版本与状态机"><strong>Observation / Claim</strong><span>证据 · 结论 · 引用</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="videos/tasks；agent_runs/steps/decisions 全链路留痕；保留策略与审计"><strong>Run / Audit / Budget</strong><span>运行 · 审计 · 预算留痕</span><span class="badge">已实现</span></div>
+            <div class="pv-node" title="016：superpod_runs/workers/baselines（V16）+ videos.media_kind/media_meta_json（V17）+ out/superpod 产物（计划/任务/结果/覆盖/成本/合并）；产物是事实源，DB 只做索引"><strong>Superpod Runs</strong><span>V16 三表 + V17 媒体 · artifacts</span><span class="badge part">部分</span></div>
+            <div class="pv-node" title="生产 PostgreSQL + SQLAlchemy asyncio；媒体/产物在 var/；密钥 vault/secrets"><strong>存储</strong><span>PostgreSQL · var/ · vault</span><span class="badge">已实现</span></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="pv-principles">
+        <h2>状态统计（本页）</h2>
+        <div class="score-row">
+          <div class="score-card"><div class="score-num" data-tally="ok">—</div><div class="score-label">已实现</div></div>
+          <div class="score-card part"><div class="score-num" data-tally="part">—</div><div class="score-label">部分实现</div></div>
+          <div class="score-card plan"><div class="score-num" data-tally="plan">—</div><div class="score-label">规划</div></div>
+        </div>
+        <h2>读图纪律</h2>
+        <ul>
+          <li>「已实现」≠ 质量达标：多数真实评测（网关回归、GT 标注、长视频）尚未跑完，以 validation 文档为准。</li>
+          <li>「部分实现」的悬停注记就是验收缺口清单，汇报时不得省略。</li>
+          <li>「规划」项不得对外说成已有能力；旧蓝图与仓库已漂移，以本图 + <code>AGENTS.md</code> 为准。</li>
+        </ul>
+        <div class="links">
+          配套：<a href="./architecture.md">architecture.md</a> ·
+          <a href="./architecture.html">architecture.html</a>（目标蓝图）·
+          <a href="./video-agent-superpod-architecture.html">016 并行架构</a> ·
+          <a href="./structure.md">structure.md</a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== 总览 ==================== -->
+  <section id="pv-panel-ov" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-ov" hidden>
+    <h2 class="pv-section-title">Spec 现状对照（001–016）</h2>
+    <p class="pv-section-sub">
+      <span>以 <code>AGENTS.md</code> 为准；「已实现」不代表质量结论已验证，注记写明验证缺口。</span>
+      <span class="stat" data-stat></span>
+    </p>
+    <div class="board table-responsive">
+      <table>
+        <thead><tr><th>Spec</th><th>状态</th><th>注记（缺口/边界）</th></tr></thead>
+        <tbody>
+          <tr><td>001 管线引擎 / 公路风险</td><td><span class="pv-st ok">✅ 已实现</span></td><td>抛洒物 ~7s、逆行 ~20s 本机实跑；多摄像头轨迹、3–5min 长时深析未做。</td></tr>
+          <tr><td>002 Agent 运行时</td><td><span class="pv-st part">◐ 部分实现</span></td><td>harness/ReAct/P2 裁决落库；跨轮上下文引擎、任务规划未落地；事件级召回未达 SC-001。</td></tr>
+          <tr><td>003 平台后端</td><td><span class="pv-st ok">✅ 已实现</span></td><td>功能完整；云部署安全门已补齐（SSRF/限流/Cookie/子进程隔离/Compose 收口）。</td></tr>
+          <tr><td>004 检索</td><td><span class="pv-st part">◐ 部分实现</span></td><td>文本+视觉检索落地（omni_v1 默认）；音频塔、pgvector、原生视频向量、语义去重未做；阈值未标定。</td></tr>
+          <tr><td>005 指挥中心 Web</td><td><span class="pv-st ok">✅ 已实现</span></td><td>22 个静态页面 + 检索空间视图；A2UI 组件注册表 / UISpec 是规划。</td></tr>
+          <tr><td>006 评测与场景包</td><td><span class="pv-st plan">⏳ 规格</span></td><td>规格阶段；fixture 级门禁散布在 008/012/013/014，真实 GT 评测集未建。</td></tr>
+          <tr><td>007 账号与模型档案</td><td><span class="pv-st part">◐ 部分实现</span></td><td>账号/租户/模型档案在用；pack 级权限、租户私有 pack 是规划。</td></tr>
+          <tr><td>008 交通事故识别质量</td><td><span class="pv-st part">◐ 部分实现</span></td><td>感知骨架 + 正负样本验证过；D-FINE 权重、30 段 VRU 召回、真实 60 段分层评测未做。</td></tr>
+          <tr><td>009 召回分析</td><td><span class="pv-st plan">⏳ 规划</span></td><td>无实现状态记录；召回会话 / gallery 未落地。</td></tr>
+          <tr><td>010 检索空间视图</td><td><span class="pv-st ok">✅ 已实现</span></td><td>投影仅展示不参与评分；索引/编码器换代后 stale 需手动重建；语音 0 点。</td></tr>
+          <tr><td>011 统一 Agent 入口</td><td><span class="pv-st ok">✅ 已实现</span></td><td>任务 137/137；真实网关 A3 回归未跑，SC-005/015/016 未证（gt_v2 仅 5 段）。</td></tr>
+          <tr><td>012 视频深度推理</td><td><span class="pv-st ok">✅ 已实现（代码级）</span></td><td>分段索引/摘要/负发现/三轮控制器有测试；真实长视频与网关评测未跑；dr_v1 为草稿。</td></tr>
+          <tr><td>013 交通流统计</td><td><span class="pv-st part">◐ 部分实现</span></td><td>产品链路落地（184s 道口 371/132 实测）；GT 人工标注未做；台账数=轨迹数≠精确车辆数。</td></tr>
+          <tr><td>014 区域闯入监测</td><td><span class="pv-st part">◐ 部分实现</span></td><td>产品链路 + 真实网关回归 3/3；GT 未标、绘制区域 UI 待补、夜间/雨雾未验。</td></tr>
+          <tr><td>015 技能包 Studio</td><td><span class="pv-st plan">⏳ 规划</span></td><td>规格完成、未实现；可编辑流程图 + 文本单一语义源仍是设计。</td></tr>
+          <tr><td>016 视频/大图并行分析</td><td><span class="pv-st part">◐ 部分实现</span></td><td>代码/契约/fixture 完成；真实 Maxar 两幅吞吐/找船延迟已测；平台图像入口已通（TestClient）；目标 GT、1 小时视频、真实浏览器/S3 未验证。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pv-callout">
+      <strong>五视图：</strong>整体架构（入口→Agent→能力→技能→领域包→数据治理）承担 AA 视图；
+      BA 看场景/角色/旅程/红线，DA 看实体/索引/存储，IA 看信息流/接口对等/外部集成，TA 看技术栈/部署。
+      旧蓝图 <code>architecture.html</code> 的 Spec 地图页与仓库已漂移（如「012 agentic-ui」不存在），不要引用其数字。
+    </div>
+  </section>
+
+  <!-- ==================== BA ==================== -->
+  <section id="pv-panel-ba" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-ba" hidden>
+    <h2 class="pv-section-title">BA 业务架构：场景、角色、旅程、红线</h2>
+    <p class="pv-section-sub">
+      <span>定位「一个 Agent，一套能力，多个领域包」是愿景；现实是交通域深耕 + 第二域（水位）仅草案。</span>
+      <span class="stat" data-stat></span>
+    </p>
+
+    <div class="pv-layer r5">
+      <div class="pv-layer-label">业务场景</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="本机实跑约 7s；仅固定机位"><strong>公路抛洒物</strong><span>实跑 ~7s</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="本机实跑约 20s；只有车灯时结论保持「疑似」"><strong>夜间逆行</strong><span>实跑 ~20s</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="摩托车—MPV 零提示确认、白车超车硬负样本未 confirmed；VRU 召回/长视频/真实分层评测未做"><strong>事故识别</strong><span>正负样本验证过</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="184s 道口 371/132 实测、重跑 diff 空；台账数=轨迹数不是精确车辆数；GT 待人工标注"><strong>交通流统计</strong><span>371/132 实测</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="真实网关回归 3/3（列车区间确认、误报否决）；三态裁决不是列车检测精度"><strong>区域闯入</strong><span>网关回归 3/3</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="fixture 级验证；真实长视频/网关评测未跑，不得说成「看完一小时」"><strong>深度推理</strong><span>fixture 级验证</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：真实 Maxar 两幅影像跑通扫描与找船；112.9MP/320 tiles 1/2/4/8 并发 15.8/14.7/12.9/11.6s；无目标 GT，YOLOX 不是卫星检测器"><strong>大图 / 卫星搜索</strong><span>真实影像已跑 · 无 GT</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="文/图/视频三模式 + 空间视图；视觉分是余弦不是概率；阈值未标定"><strong>跨模态检索</strong><span>视觉分=余弦</span><span class="badge">已实现</span></div>
+        <div class="pv-node is-plan" title="packs/builtin/water_level.py + water_level.probe.v1 仅为草案"><strong>水位监测</strong><span>草案</span><span class="badge plan">规划</span></div>
+        <div class="pv-node is-plan" title="安防/教育/体育/制造/巡检/内涝/人流：仅蓝图占位，无代码"><strong>其余 7 域</strong><span>蓝图占位</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r1">
+      <div class="pv-layer-label">用户角色</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="注册/登录、上传、对话、检索、看报告；多租户隔离（tenant_id+user_id）已生效"><strong>平台用户</strong><span>租户隔离已生效</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="admin/models/settings 页面 + 审计、模型档案配置"><strong>管理员</strong><span>配置 · 审计</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="observability/health/retention 有；告警通知链路有；SLO 与容量规划无"><strong>运维</strong><span>观测有 · SLO 无</span><span class="badge part">部分</span></div>
+        <div class="pv-node is-plan" title="无 manifest 发布、per-pack 评测门、灰度/回滚；当前加领域=改代码"><strong>pack owner</strong><span>无发布/灰度流程</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r3">
+      <div class="pv-layer-label">业务旅程</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="A0–A4 + 证据帧 VQA；显式档位直接执行（宪法 IX）"><strong>1 快速问答</strong><span>A0–A4</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="文/图/视频三模式 + 空间视图；能力接口如实声明"><strong>2 库内检索</strong><span>三模态 + 空间</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="计划确认（A3）后提交 P0–P6；缺 Recipe 返回 capability_gap"><strong>3 深度分析</strong><span>计划确认后执行</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：长视频粗扫/窗口细看走 CLI/API/Web；卫星大图可上传并提交；覆盖与成本同屏"><strong>3b 并行粗扫</strong><span>视频/大图 · Web/API/CLI</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="dossier 有（011）；012 的 T7 多视频深推理未接"><strong>4 多视频调查</strong><span>dossier 有 · T7 未接</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="trace/引用/负发现有；独立「复核工作台」无"><strong>5 证据复核</strong><span>trace 有 · 无工作台</span><span class="badge part">部分</span></div>
+        <div class="pv-node is-plan" title="无评测门/灰度/租户开关；加包仍需开发者写 Python"><strong>6 领域包上线</strong><span>无评测门/灰度</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r2">
+      <div class="pv-layer-label">业务红线</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="查询强制 tenant_id+user_id；跨租户与不存在同形 404"><strong>租户隔离</strong><span>同形 404</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="失败不写成「未检出/成功」；回退带 engine 与原因"><strong>诚实降级</strong><span>回退带 engine</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="确认机制有；发起分析/导出/处置尚未做成 chat 工具，需 UI 确认"><strong>写操作确认</strong><span>chat 工具桥待接</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="不做人脸/车牌身份确认、跨摄像头身份追踪；只做外观相似线索 + 人工复核"><strong>不做身份检索</strong><span>只做外观相似</span><span class="badge">已实现</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== DA ==================== -->
+  <section id="pv-panel-da" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-da" hidden>
+    <h2 class="pv-section-title">DA 数据架构：实体、索引、存储、治理</h2>
+    <p class="pv-section-sub">
+      <span>数据库经迁移演进至 V15（V5 空间投影 → V13 深推理三表 → V14 运行留痕 → V15 区域预设）。</span>
+      <span class="stat" data-stat></span>
+    </p>
+
+    <div class="pv-layer r6">
+      <div class="pv-layer-label">核心实体</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="conversations/messages，多租户隔离字段强制"><strong>会话 / 消息</strong><span>隔离字段强制</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="videos/tasks；agent_runs/steps/decisions 全链路留痕"><strong>视频 / 任务 / 运行</strong><span>全链路留痕</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="type+primitive+measurements[]，v3 adapter 保留（contracts 有 JSON Schema）"><strong>事件 Event v4</strong><span>v3 adapter 保留</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="evidence/store.py + binder；Claim 版本与状态机"><strong>Observation / Claim</strong><span>版本 · 状态机</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="temporal_segments / memory_summaries / negative_findings + agent_run_events / reasoning_answer_snapshots / reasoning_corrections / evidence_artifacts"><strong>深推理数据</strong><span>V13 三表 + V14 留痕</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="space_projections：pca64_tsne2_v1（缺 sklearn 退化 pca2_v1）；stale 机制"><strong>空间投影</strong><span>V5 · stale 机制</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="/api/videos/{id}/zones；前端首帧绘制 canvas 待补"><strong>区域预设</strong><span>V15 · 绘制 UI 待补</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="schema 契约 + 真实样例（design/ 下 JSON）"><strong>观影包 1.1</strong><span>契约 + 样例</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="alerts + notifications + 预警状态机（011）"><strong>预警 / 通知</strong><span>状态机</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="superpod_runs/workers/baselines（V16）+ 媒体类型/栅格元数据（V17）；out/superpod 下 plan/tasks/results/coverage/costs/claims/conflicts 是事实源，DB 只回填索引"><strong>并行分析运行</strong><span>V16 三表 + V17 媒体 · artifacts</span><span class="badge part">部分</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r3">
+      <div class="pv-layer-label">检索索引</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="事件/报告文本 + 场景标签词法"><strong>lexical_v1</strong><span>文本 + 标签词法</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="google/embeddinggemma-2（740M/768 维），文图同空间、非对称 prompt"><strong>omni_v1</strong><span>默认编码器</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="SigLIP 2 base int8 ONNX 保留为旧代际"><strong>clip_cosine_v1</strong><span>legacy 代际</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="词法+视觉 RRF 融合；事务性 outbox + 历史回填"><strong>rrf_fused_v2</strong><span>RRF · outbox</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="存 index_vectors.vector_json（JSON 列）；pgvector 未用 → 规模上限受制"><strong>向量存储</strong><span>JSON 列 · 无 pgvector</span><span class="badge part">部分</span></div>
+        <div class="pv-node is-plan" title="语音检索 0 点；视频靠抽帧"><strong>音频塔 / 视频向量</strong><span>后端无音频</span><span class="badge plan">规划</span></div>
+        <div class="pv-node is-plan" title="004 未实现项"><strong>误报记忆 / 去重</strong><span>未实现</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r1">
+      <div class="pv-layer-label">存储与治理</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="psycopg + SQLAlchemy asyncio；SQLite 仅开发/测试"><strong>PostgreSQL</strong><span>生产 · SQLite 开发</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="媒体/产物/报告；演示语料 var/demo_corpus（不入 Git）"><strong>对象存储 var/</strong><span>媒体 / 产物</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="gitignore；部署前脚本拉取（fetch_smallmodel.sh / reindex_library.py）"><strong>模型权重</strong><span>脚本拉取 · 不入 Git</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="Key 只经运行时内存/加密库；日志/快照无明文（宪法纪律）"><strong>密钥 vault</strong><span>无明文</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="平台级保留清理"><strong>保留策略</strong><span>retention</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="运行/决策/动作留痕可回溯"><strong>审计</strong><span>留痕可回溯</span><span class="badge">已实现</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== IA ==================== -->
+  <section id="pv-panel-ia" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-ia" hidden>
+    <h2 class="pv-section-title">IA 信息与集成架构：信息流、接口对等、外部集成</h2>
+    <p class="pv-section-sub">
+      <span>IA 取「信息流 + 系统集成」义；对等矩阵按实际标注（旧蓝图标的是目标值）。</span>
+      <span class="stat" data-stat></span>
+    </p>
+
+    <div class="pv-layer r1">
+      <div class="pv-layer-label">内部信息流</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="确定性管线为主干；事件 v4 落库 + 观影包产物"><strong>上传 → 任务 → P0–P6</strong><span>事件 v4 + 观影包</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="/api/agent/chat 统一入口（A0–A4）；SSE 流式（agent_api + reasoning-workbench）"><strong>对话 → 确认 → 执行</strong><span>SSE 流式</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="事务性 outbox + 历史任务回填"><strong>outbox → 索引</strong><span>事务性 · 可回填</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="2fps 块扫描 + 断点续建；segments/memory API + agent trace"><strong>免费分段索引</strong><span>free_segment_v1</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：L0/片段/tile 并行 → 窗口细看 → 覆盖/成本/冲突合并；产物落 out/superpod，平台收尾回填索引；图像上传与前端提交已接"><strong>并行粗扫 → 细看 → 合并</strong><span>任务图 · 覆盖 · 成本</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="/api/agent/runs/{id}/trace；报告页显示 Agent 轨迹"><strong>运行轨迹</strong><span>trace 可回溯</span><span class="badge">已实现</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r3">
+      <div class="pv-layer-label">接口对等</div>
+      <div>
+        <div class="board table-responsive">
+          <table>
+            <thead><tr><th>操作</th><th>Web</th><th>CLI</th><th>REST</th><th>MCP</th><th>A2A</th></tr></thead>
+            <tbody>
+              <tr><td>对话问答</td><td class="ctr">✅</td><td class="ctr">✅ agent ask</td><td class="ctr">✅</td><td class="ctr">◐ 最小适配</td><td class="ctr">◐ 最小适配</td></tr>
+              <tr><td>多模态检索 / 深度分析 / 报告读取</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">◐</td><td class="ctr">◐</td></tr>
+              <tr><td>统计 / 监测任务（stats · zone）</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">✅</td><td class="ctr">—</td><td class="ctr">—</td></tr>
+              <tr><td>并行分析（视频 / 图像）</td><td class="ctr">✅ 提交 + 详情</td><td class="ctr">✅ superpod</td><td class="ctr">✅ 视频 / 图像</td><td class="ctr">—</td><td class="ctr">—</td></tr>
+              <tr><td>租户 / 配额管理</td><td class="ctr">✅</td><td class="ctr">—</td><td class="ctr">✅</td><td class="ctr">—</td><td class="ctr">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="pv-note">◐ = 有最小适配器代码，但无官方 SDK 互通验证，未达旧蓝图「✅」目标值。</p>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r2">
+      <div class="pv-layer-label">外部集成</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="意图/视觉 fast/strong 分档；max_retries=0 行为已修正；模型缺失如实 capability_gap"><strong>LLM 网关</strong><span>模型档案分档</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="检测/跟踪/编码器本地跑；权重脚本拉取"><strong>本地 ONNX 推理</strong><span>检测 / 跟踪 / 编码</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="只读、可用环境变量关闭、SSRF/体积收口、外部内容不可信"><strong>联网工具</strong><span>只读 · 收口</span><span class="badge">已实现</span></div>
+        <div class="pv-node is-plan" title="004 规划项，编码仍在主进程"><strong>embed sidecar</strong><span>编码仍在主进程</span><span class="badge plan">规划</span></div>
+        <div class="pv-node is-plan" title="对应能力层 Sensor 缺口，无任何接入"><strong>传感器 / GIS</strong><span>无接入</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TA ==================== -->
+  <section id="pv-panel-ta" class="pv-panel" role="tabpanel" aria-labelledby="pv-tab-ta" hidden>
+    <h2 class="pv-section-title">TA 技术架构：栈、AI 基座、前端、部署</h2>
+    <p class="pv-section-sub">
+      <span>单体 Python 服务 + 静态前端 + 本地 ONNX 小模型 + 外部 LLM 网关；无消息队列 / 微服务拆分。</span>
+      <span class="stat" data-stat></span>
+    </p>
+
+    <div class="pv-layer r1">
+      <div class="pv-layer-label">语言与框架</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="platform/app.py 单应用；worker 独立进程"><strong>FastAPI + uvicorn</strong><span>单体服务 + worker</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="生产 PostgreSQL；SQLite 开发/测试；迁移脚本内置"><strong>SQLAlchemy + psycopg</strong><span>迁移内置</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="ruff + pytest（unit/integration/contract）+ web/tools/smoke.py"><strong>质量门</strong><span>ruff / pytest / smoke</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="zh/en 同批强制（宪法）"><strong>i18n</strong><span>zh / en 同批</span><span class="badge">已实现</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r3">
+      <div class="pv-layer-label">AI 基座</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="YOLOX-S 6 类兜底 + MOG2/亮斑 + ByteTrack 风格跟踪 + GrabCut 接触掩码；D-FINE 11 类权重未上"><strong>小模型 ONNX</strong><span>YOLOX-S 兜底 · D-FINE 未上</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="embeddinggemma-2 默认（omni_v1）；SigLIP 2 int8 legacy；换型重建脚本齐"><strong>跨模态编码器</strong><span>omni_v1 默认</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="模型档案制（意图/视觉 fast/strong）；部署 profile 与 edge 冲突处理；网关缺失时如实「未复核」"><strong>LLM 网关</strong><span>档案制 · 冲突处理</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="016：任务内感知池/视觉池，不新增平台子任务；真实 113MP 扫描 1→8 并发仅 15.8→11.6s（OpenCV 已多核）；平台图像入口已通（TestClient）"><strong>任务内并行</strong><span>感知池 / 视觉池</span><span class="badge part">部分</span></div>
+        <div class="pv-node is-plan" title="无音频塔，检索/事件均无语音通道"><strong>语音 ASR</strong><span>无音频通道</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r5">
+      <div class="pv-layer-label">前端与部署</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="原生 HTML/JS + 少量 app/*.js；Noto Sans SC OFL 内置；A2UI 组件体系是规划"><strong>静态 Web</strong><span>22 页 · 无构建框架</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="deploy/ 收口（安全门已补齐）"><strong>Compose + Caddy</strong><span>发布收口</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="profile 机制与 edge 冲突处理有；混合边缘（边缘检测+中心深析）未整体验证"><strong>profiles / edge</strong><span>边缘未整体验证</span><span class="badge part">部分</span></div>
+        <div class="pv-node" title="多租户 + 中心算力 + 弹性由 compose 承担（未宣称大规模生产验证）"><strong>云端 SaaS</strong><span>多租户</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="同一镜像可跑；「本地模型」仅小模型，LLM 仍依赖网关"><strong>本地 Linux</strong><span>LLM 仍依赖网关</span><span class="badge part">部分</span></div>
+        <div class="pv-node is-plan" title="蓝图项，无实现"><strong>气隙部署</strong><span>离线包 / 签名校验</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+    <div class="sect-gap"></div>
+
+    <div class="pv-layer r6">
+      <div class="pv-layer-label">可观测与成本</div>
+      <div class="pv-nodes">
+        <div class="pv-node" title="observability / health / retention 页面与端点齐"><strong>observability</strong><span>页面 + 端点</span><span class="badge">已实现</span></div>
+        <div class="pv-node" title="预算策略在 harness；steps/decisions 落库"><strong>预算与留痕</strong><span>预算 · steps 落库</span><span class="badge">已实现</span></div>
+        <div class="pv-node is-plan" title="012 明确未做（前端超时 330s 兜底）"><strong>成本预览 / 异步进度</strong><span>未做</span><span class="badge plan">规划</span></div>
+      </div>
+    </div>
+
+    <div class="pv-callout">
+      <strong>一句话：</strong>「单体 FastAPI + 本地 ONNX 感知 + 外部 LLM 网关 + 静态前端」是当前真实形态；边缘/气隙/多形态部署是目标，除云/单机外均未验证。横向扩展（队列、多 worker 编排）未设计。
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var root = document.getElementById('panoptes-viz');
+  if (!root) return;
+
+  // ---- Tabs ----
+  var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
+  var panels = Array.prototype.slice.call(root.querySelectorAll('[role="tabpanel"]'));
+  function activate(tab) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+    });
+    panels.forEach(function (p) { p.hidden = p.id !== tab.getAttribute('aria-controls'); });
+  }
+  tabs.forEach(function (tab, i) {
+    tab.tabIndex = tab.classList.contains('active') ? 0 : -1;
+    tab.addEventListener('click', function () { activate(tab); });
+    tab.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      var next = i;
+      if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+      if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+      if (e.key === 'Home') next = 0;
+      if (e.key === 'End') next = tabs.length - 1;
+      tabs[next].focus();
+      activate(tabs[next]);
+    });
+  });
+  if (location.hash) {
+    var id = location.hash.slice(1);
+    var target = root.querySelector('[role="tab"][aria-controls="' + id + '"]');
+    if (target) activate(target);
+  }
+
+  // ---- 计数：每个面板的状态小计（卡片 + 表格徽标；含整体架构侧栏）----
+  function bump(c, cls) {
+    if (cls.indexOf('part') >= 0) c.part++;
+    else if (cls.indexOf('plan') >= 0) c.plan++;
+    else c.ok++;
+  }
+  panels.forEach(function (p) {
+    var c = { ok: 0, part: 0, plan: 0 };
+    Array.prototype.slice.call(p.querySelectorAll('.pv-node')).forEach(function (el) {
+      if (el.classList.contains('is-plan')) { c.plan++; return; }
+      var b = el.querySelector('.badge');
+      if (!b) return;
+      bump(c, b.className);
+    });
+    Array.prototype.slice.call(p.querySelectorAll('.pv-st')).forEach(function (el) {
+      bump(c, el.className);
+    });
+    var line = p.querySelector('[data-stat]');
+    if (line) line.textContent = '已实现 ' + c.ok + ' · 部分 ' + c.part + ' · 规划 ' + c.plan;
+    p.querySelectorAll('[data-tally]').forEach(function (el) {
+      el.textContent = c[el.getAttribute('data-tally')];
+    });
+  });
+})();
+</script>
+</body>
+</html>

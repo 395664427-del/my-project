@@ -1,0 +1,67 @@
+{
+  "schema_version": "evidence-loop-gt@1",
+  "note": "窗口级 GT：检验取证环有没有看对时刻；不把它当成事件定性的准确率。事件级 GT 仍需人工标注语料。",
+  "cases": [
+    {
+      "id": "road_explicit_4_17",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 4 秒和第 17 秒的画面里，车辆之间是挨着还是分开？倒回去放大看看。",
+      "gold_seconds": [
+        4.0,
+        17.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "任务 task_7bb1676be4fde74f 报告：evt_001 t_contact_est=4.333s、evt_002 t_contact_est=17.5s（confirmed）",
+      "expect": "两个窗口都被工具覆盖；回答写清看了哪两段"
+    },
+    {
+      "id": "road_explicit_21",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 21 秒那辆出租车在干什么？放大看一下。",
+      "gold_seconds": [
+        21.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "024 实测窗口 19–23s（zoom）；本条只检验点名窗口是否被执行",
+      "expect": "工具窗口覆盖 21s 附近；回答不把该窗口说成全片"
+    },
+    {
+      "id": "rail_explicit_11_13",
+      "video_id": "v_12b77175b49fe537",
+      "video": "30feb4d2b3cb72080b8220b66cbaa2a6.mp4 (19.29s)",
+      "question": "第 11 秒到 13 秒，铁轨上有没有人？逐帧看看。",
+      "gold_seconds": [
+        11.0,
+        13.0
+      ],
+      "tolerance_s": 2.0,
+      "mode": "window",
+      "source": "024 实测：dense_frames 11.0–13.0s；回答称两人走在路基、未踩钢轨",
+      "expect": "工具窗口覆盖 11–13s；回答说明路基/钢轨关系与看不清之处"
+    },
+    {
+      "id": "road_event_4_17",
+      "video_id": "v_e1e5e5eb40c13eca",
+      "video": "jilin_tonghua_rear_end.mp4 (42.58s)",
+      "question": "第 4 秒和第 17 秒的画面里，车辆之间是挨着还是分开？倒回去放大看看。",
+      "gold_seconds": [
+        4.333,
+        17.5
+      ],
+      "tolerance_s": 2.0,
+      "mode": "event",
+      "expect_terms": [
+        "4.333",
+        "17.5",
+        "接触",
+        "测量"
+      ],
+      "source": "任务 task_7bb1676be4fde74f 报告：evt_001 t_contact_est=4.333s、evt_002 t_contact_est=17.5s（confirmed，L4 pixel_scan 最小间隙 0.0px）",
+      "expect": "回答同时给出平台测量口径（接触）与画面观察；不得只凭单帧否定测量"
+    }
+  ]
+}

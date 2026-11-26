@@ -1,0 +1,442 @@
+# 一键栈（003 收口；056 T024 加固）：PostgreSQL 16 + MinIO + migrate + API + worker（+ 可选 Caddy/GC）。
+# One-command stack (003 baseline; 056 T024 hardening): PG16 + MinIO + migrate + API + worker (+ optional Caddy/GC).
+#
+# 启动 / Launch:
+#   cp deploy/.env.example deploy/.env   # 填入必填项（口令/密钥由你自己生成）/ fill required secrets yourself
+#   ./scripts/up_stack.sh                # 串行构建 api/migrate/worker/gc 后启动 / serial build then up
+#
+# 说明 / Notes:
+# - `api` 与 `worker` 共享 `panoptes_data:/data`（上传 staging、进度、密钥文件）。
+#   对象存储是耐久真值；本地 staging 丢失时 worker 会从对象存储重新落盘。
+#   api and worker share panoptes_data:/data (staging, progress, key files). Object storage is the
+#   durable truth; workers re-materialize missing local staging from it.
+# - `PANOPTES_EMBEDDED_WORKER=0`：API 只入队，执行由 `worker` 完成。
+#   API only enqueues; the worker executes.
+# - 不把任何密钥写进镜像；所有凭证经 `deploy/.env` 环境变量注入。
+#   No secrets in the image; all credentials are injected via deploy/.env.
+# - 056 T024：基础镜像 digest 固定、api/worker/migrate/gc 资源 limits、worker 健康检查升级为
+#   DB 心跳新鲜度（health.py 机制）、GC 定时说明见 gc 服务注释。华为云托管服务形态见 deploy/huawei/。
+#   056 T024: digest-pinned images, resource limits, worker healthcheck upgraded to DB-heartbeat
+#   freshness (health.py), GC scheduling notes at the gc service. Huawei managed-service variant: deploy/huawei/.
+# - H2：api/worker/migrate/gc 共用单一应用镜像（PANOPTES_IMAGE，默认 panoptes-api:latest），
+#   离线/升级经 install.sh retag 后 up --no-build；基础设施镜像保留 digest 默认 + 覆盖钩子。
+#   H2: one shared app image for api/worker/migrate/gc (PANOPTES_IMAGE, default panoptes-api:latest);
+#   offline/upgrade retag via install.sh then up --no-build; infra images keep digest defaults + hooks.
+
+name: panoptes
+
+x-app-env: &app-env
+  PANOPTES_DB_URL: postgresql://${POSTGRES_USER:-panoptes}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-panoptes}
+  PANOPTES_VAR_DIR: /data
+  PANOPTES_STORAGE_BACKEND: s3
+  PANOPTES_S3_ENDPOINT: http://minio:9000
+  PANOPTES_S3_BUCKET: ${PANOPTES_S3_BUCKET:-panoptes}
+  # 应用使用独立的 S3 用户（minio-init 创建，仅能访问本桶）；root 凭证只给运维。
+  # The app uses a dedicated S3 user (created by minio-init, bucket-scoped); root creds are ops-only.
+  PANOPTES_S3_ACCESS_KEY: ${PANOPTES_S3_ACCESS_KEY:?set PANOPTES_S3_ACCESS_KEY}
+  PANOPTES_S3_SECRET_KEY: ${PANOPTES_S3_SECRET_KEY:?set PANOPTES_S3_SECRET_KEY}
+  PANOPTES_S3_REGION: ${PANOPTES_S3_REGION:-us-east-1}
+  PANOPTES_S3_SECURE: "0"
+  PANOPTES_S3_PATH_STYLE: "1"
+  PANOPTES_ADMIN_USER: ${PANOPTES_ADMIN_USER:-jamespang}
+  PANOPTES_ADMIN_PASSWORD: ${PANOPTES_ADMIN_PASSWORD:?set PANOPTES_ADMIN_PASSWORD}
+  PANOPTES_ADMIN_TENANT: ${PANOPTES_ADMIN_TENANT:-九问百目}
+  PANOPTES_DEFAULT_LANG: ${PANOPTES_DEFAULT_LANG:-zh}
+  # ---- 模型接入：镜像形态默认「一套共享配置」（2026-11-26 收敛）----
+  # 管理员在「模型与接入」页配一套 URL+Key（模型列表自动获取、保存即带图验证），全员共用；
+  # 用户自配多套档案与本机 CLI 兜底默认关闭。确需多用户各自配模型时显式设 =1（旧形态保留）。
+  # Model access: image default = ONE shared config (admin enters URL+Key once on the
+  # Models & access page, model list auto-fetched, vision-tested on save; everyone shares it).
+  # Per-user multi-profile config and the local CLI fallback are OFF by default; set =1
+  # explicitly to restore the legacy multi-config form.
+  PANOPTES_ALLOW_USER_CONFIG: ${PANOPTES_ALLOW_USER_CONFIG:-0}
+  PANOPTES_ALLOW_LOCAL_GATEWAY: ${PANOPTES_ALLOW_LOCAL_GATEWAY:-0}
+  PANOPTES_MAX_UPLOAD_MB: ${PANOPTES_MAX_UPLOAD_MB:-4096}
+  # 062：单轮多视频执行上限（055 语义：超出显式"未提交、计入未看覆盖"）。
+  PANOPTES_MAX_CHILDREN: ${PANOPTES_MAX_CHILDREN:-16}
+  # 062：临时文件（含 FastAPI UploadFile spool）落磁盘卷，不走 /tmp tmpfs。
+  # 实测 tmpfs 记账进容器内存 cgroup：API 常驻 ~1.9GiB/2GiB 时 >~200MB 上传即 OOM。
+  # TMPDIR on the disk volume: upload spool must NOT charge the container memory cgroup.
+  TMPDIR: /data/tmp
+  # 帧缓存与权重受控拉取（只读运行配置，非凭证）：引擎子进程经 tasks.py 白名单继承。
+  # Frame cache + controlled weight fetch (read-only runtime config, not credentials);
+  # engine subprocesses inherit them via the tasks.py passthrough whitelist.
+  PANOPTES_FRAME_CACHE_DIR: ${PANOPTES_FRAME_CACHE_DIR:-/data/cache/frames}
+  PANOPTES_SMALLMODEL_URL: ${PANOPTES_SMALLMODEL_URL:-}
+  PANOPTES_TENANT_CONCURRENCY: ${PANOPTES_TENANT_CONCURRENCY:-2}
+  PANOPTES_RATE_LIMIT_PER_MIN: ${PANOPTES_RATE_LIMIT_PER_MIN:-60}
+  PANOPTES_RATE_LIMIT_BURST: ${PANOPTES_RATE_LIMIT_BURST:-10}
+  PANOPTES_RETENTION_DAYS: ${PANOPTES_RETENTION_DAYS:-0}
+  PANOPTES_VIDEO_RETENTION_DAYS: ${PANOPTES_VIDEO_RETENTION_DAYS:-0}
+  PANOPTES_KEEP_LOCAL_ARTIFACTS: ${PANOPTES_KEEP_LOCAL_ARTIFACTS:-1}
+  # 对话助手：auto = openjiuwen SDK 可用就走 ReAct，不可用如实回退单次回答
+  # Chat assistant: auto = ReAct when the openjiuwen SDK is available, honest single-shot fallback otherwise.
+  PANOPTES_AGENT_RUNTIME: ${PANOPTES_AGENT_RUNTIME:-auto}
+  PANOPTES_AGENT_MAX_ITERATIONS: ${PANOPTES_AGENT_MAX_ITERATIONS:-6}
+  PANOPTES_AGENT_TIMEOUT_S: ${PANOPTES_AGENT_TIMEOUT_S:-40}
+  PANOPTES_AGENT_CONCURRENCY: ${PANOPTES_AGENT_CONCURRENCY:-2}
+  PANOPTES_AGENT_VERIFY_SSL: ${PANOPTES_AGENT_VERIFY_SSL:-1}
+  # ---- 云部署安全基线（生产 fail-fast 会检查这些值）----
+  # ---- Cloud security baseline (production fail-fast checks these) ----
+  PANOPTES_ENV: ${PANOPTES_ENV:-production}
+  PANOPTES_COOKIE_SECURE: ${PANOPTES_COOKIE_SECURE:-auto}
+  PANOPTES_TRUST_PROXY_HEADERS: ${PANOPTES_TRUST_PROXY_HEADERS:-1}
+  PANOPTES_ALLOW_INSECURE_MODEL_URLS: ${PANOPTES_ALLOW_INSECURE_MODEL_URLS:-0}
+  PANOPTES_ALLOW_LOCAL_MODEL_URLS: ${PANOPTES_ALLOW_LOCAL_MODEL_URLS:-0}
+  # 模型端点域名后缀白名单（引导值；运行时可经管理台改库覆盖）。此前漏接锚点，
+  # 容器内拿不到 → 引导白名单不生效。/ Model endpoint domain-suffix allowlist (bootstrap
+  # value; runtime admin-UI overrides live in DB). Was missing from the anchor, so the
+  # container never received it and the bootstrap allowlist silently did not apply.
+  PANOPTES_MODEL_URL_ALLOWED_HOSTS: ${PANOPTES_MODEL_URL_ALLOWED_HOSTS:-}
+  # 生产 backup 必填（vault.py fail-fast）：三钥加密为 *.key.enc。此前漏接锚点 →
+  # 容器内备份必失败。空值不放宽生产门禁，只是让 vault 如实报错。
+  # Required for production backup (vault.py fail-fast): keys encrypted to *.key.enc.
+  # Was missing from the anchor, so in-container backup always failed. An empty value
+  # does NOT relax the production gate — vault still refuses honestly.
+  PANOPTES_BACKUP_PASSPHRASE: ${PANOPTES_BACKUP_PASSPHRASE:-}
+  PANOPTES_EXPOSE_INTERNAL_DOCS: ${PANOPTES_EXPOSE_INTERNAL_DOCS:-0}
+  PANOPTES_REDIS_URL: ${PANOPTES_REDIS_URL:-redis://redis:6379/0}
+  PANOPTES_LOGIN_RATE_PER_MIN: ${PANOPTES_LOGIN_RATE_PER_MIN:-20}
+  PANOPTES_LOGIN_RATE_BURST: ${PANOPTES_LOGIN_RATE_BURST:-10}
+  PANOPTES_LOGIN_MAX_FAILURES: ${PANOPTES_LOGIN_MAX_FAILURES:-8}
+
+x-app-build: &app-build
+  context: ..
+  dockerfile: deploy/Dockerfile
+  args:
+    # 构建源默认国内镜像（2026-11-26）；海外覆盖 APT_MIRROR=deb.debian.org。
+    # Build sources default to CN mirrors; overseas override APT_MIRROR=deb.debian.org.
+    APT_MIRROR: ${APT_MIRROR:-mirrors.aliyun.com}
+    # 056 T023：pip 镜像可配，默认清华 TUNA（华为云示例见 deploy/huawei/.env.huawei.example）；
+    # 海外覆盖 PIP_INDEX_URL=https://pypi.org/simple。哈希门（--require-hashes）不随镜像放宽。
+    # 056 T023: configurable pip index, CN default Tsinghua TUNA (Huawei example in deploy/huawei/);
+    # overseas override PIP_INDEX_URL=https://pypi.org/simple. Hash gate never relaxed by mirrors.
+    PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+
+# 单一应用镜像（H2）：api/worker/migrate/gc 共用同一引用，杜绝逐服务版本漂移。
+# 本地构建仍走 build（产物 tag 到该名字）；离线/升级安装器把 load/pull 的镜像 retag
+# 成该名字后 `up --no-build`。与华为 override 的 PANOPTES_IMAGE 模式同口径。
+# Single app image (H2): api/worker/migrate/gc share one reference — no per-service drift.
+# Local builds still use `build` (output tagged to this name); the offline/upgrade installer
+# retags loaded/pulled images to it, then `up --no-build`. Same PANOPTES_IMAGE model as Huawei.
+x-app-image: &app-image ${PANOPTES_IMAGE:-panoptes-api:latest}
+
+services:
+  db:
+    # digest 固定（2026-11-24 快照，多架构 index）；升级=显式换 digest。
+    # Digest-pinned (2026-11-24 snapshot, multi-arch index); upgrade = explicit digest change.
+    # POSTGRES_IMAGE 钩子供离线安装器按签名包内标签覆盖；手工覆盖 MUST 用 digest。
+    # POSTGRES_IMAGE hook lets the offline installer override with the signed bundle's tag;
+    # manual overrides MUST be digest-pinned.
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-panoptes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-panoptes}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # 加固：禁止 execve 提权。不做 cap_drop ALL：postgres 入口脚本初始化需要
+    # root 的 chown/setuid（initdb 后 su-exec 降权），全丢会破坏首次启动（如实保留）。
+    # Hardening: no privilege gain via execve. NOT cap_drop ALL: the postgres entrypoint
+    # needs root chown/setuid for initdb + su-exec drop; dropping all breaks first boot.
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  minio:
+    # 官方 minio/minio 已于 2026-09-11 从 Docker Hub 删除、Quay 停止匿名拉取；
+    # pgsty/silo 是兼容分支（S3 API / MINIO_* 环境变量 / 控制台一致）。
+    # 056 T024：默认值已固定到 digest（2026-11-24 快照）；MINIO_IMAGE 可覆盖，生产仍须 digest。
+    # Official minio/minio was removed from Docker Hub on 2026-09-11; Quay stopped anonymous pulls.
+    # pgsty/silo is a compatible fork. 056 T024: default pinned by digest (2026-11-24 snapshot);
+    # MINIO_IMAGE may override it, but production must still use a digest.
+    image: ${MINIO_IMAGE:-pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-panoptes}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - miniodata:/data
+    ports:
+      # 控制台只绑本机；云上需要远程运维时显式设 MINIO_CONSOLE_BIND=0.0.0.0（并加防火墙）。
+      # Console binds loopback only; for remote ops set MINIO_CONSOLE_BIND=0.0.0.0 explicitly (+ firewall).
+      - "${MINIO_CONSOLE_BIND:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # 加固：S3/控制台端口均 >1024，无需任何 capability；禁止 execve 提权。
+    # Hardening: S3/console ports are >1024, no capabilities needed; no execve privilege gain.
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    restart: unless-stopped
+
+  # 用 root 凭证只做一件事：建桶 + 建一个仅能读写本桶的应用用户。
+  # Root creds do exactly one job: create the bucket + a bucket-scoped app user.
+  minio-init:
+    # 056 T024：minio/mc 已随 MinIO 退出 Docker Hub（镜像站实测 404）。默认改用与 minio 服务
+    # 相同的 pgsty/silo digest 镜像——其镜像构建历史含 `ln -sf mcli /usr/bin/mc`（2026-11-24
+    # 经 registry config blob 核实），mc 客户端随镜像自带；entrypoint 已被覆盖为 /bin/sh。
+    # MINIO_MC_IMAGE 仍可覆盖为其它 digest 固定的 mc 镜像。
+    # 056 T024: minio/mc left Docker Hub with MinIO (404 on mirrors). Default now reuses the same
+    # digest-pinned pgsty/silo image as the minio service — its image config history contains
+    # `ln -sf mcli /usr/bin/mc` (verified via registry config blob on 2026-11-24), so the mc client
+    # ships inside; the entrypoint is overridden to /bin/sh below. MINIO_MC_IMAGE may still override.
+    image: ${MINIO_MC_IMAGE:-pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329}
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-panoptes}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      PANOPTES_S3_BUCKET: ${PANOPTES_S3_BUCKET:-panoptes}
+      PANOPTES_S3_ACCESS_KEY: ${PANOPTES_S3_ACCESS_KEY:?set PANOPTES_S3_ACCESS_KEY}
+      PANOPTES_S3_SECRET_KEY: ${PANOPTES_S3_SECRET_KEY:?set PANOPTES_S3_SECRET_KEY}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$PANOPTES_S3_BUCKET"
+        cat >/tmp/panoptes-policy.json <<EOF
+        {"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::$$PANOPTES_S3_BUCKET"]},
+          {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::$$PANOPTES_S3_BUCKET/*"]}
+        ]}
+        EOF
+        if ! mc admin user info local "$$PANOPTES_S3_ACCESS_KEY" >/dev/null 2>&1; then
+          mc admin user add local "$$PANOPTES_S3_ACCESS_KEY" "$$PANOPTES_S3_SECRET_KEY"
+        fi
+        mc admin policy create local panoptes-app /tmp/panoptes-policy.json || true
+        mc admin policy attach local panoptes-app --user "$$PANOPTES_S3_ACCESS_KEY"
+    restart: "no"
+
+  redis:
+    # digest 固定（2026-11-24 快照）。/ Digest-pinned (2026-11-24 snapshot).
+    # REDIS_IMAGE 钩子供离线安装器覆盖；手工覆盖 MUST 用 digest。
+    # REDIS_IMAGE hook for the offline installer; manual overrides MUST be digest-pinned.
+    image: ${REDIS_IMAGE:-redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe}
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    # 056 T028 实跑修复（2026-11-25）：官方 redis-alpine 入口在 root 下用 setpriv 降权，
+    # cap_drop ALL 抽掉 CAP_SETUID → setresuid EPERM 崩溃循环。直接以 redis 用户启动，
+    # 入口跳过降权分支，cap_drop ALL/read_only 得以保留（比 postgres 的豁免更严）。
+    # T028 live-run fix: the redis-alpine entrypoint drops privileges via setpriv when root;
+    # cap_drop ALL removes CAP_SETUID -> setresuid EPERM crash loop. Start as the redis user
+    # directly so the entrypoint skips the drop branch, keeping cap_drop ALL/read_only.
+    user: "999:1000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    image: *app-image
+    build: *app-build
+    command: ["python", "-m", "panoptes.platform", "migrate"]
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    volumes:
+      - panoptes_data:/data
+    # 056 T024：资源上限（可用 env 调整）。/ Resource limits (env-tunable).
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_MIGRATE_CPUS:-1.0}"
+          memory: ${PANOPTES_MIGRATE_MEMORY:-512m}
+    restart: "no"
+
+  api:
+    image: *app-image
+    build: *app-build
+    environment:
+      <<: *app-env
+      PANOPTES_EMBEDDED_WORKER: "0"
+      PANOPTES_HOST: 0.0.0.0
+      PANOPTES_PORT: "8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    read_only: true
+    # 056 实跑修复（2026-11-25）：openjiuwen SDK 默认 log_path=./logs/（cwd=/app），
+    # read_only 根文件系统下 makedirs EROFS → sdk_unavailable。tmpfs 可写且逐副本隔离
+    # （共享卷上多副本同写旋转日志有损坏风险）；权威轨迹在 DB，SDK 日志本就可丢。
+    # 060 实测修复：必须显式 mode=1777——docker restart 后 tmpfs 默认 root:root 755，
+    # uid 10001 的 SDK 日志初始化 EACCES → sdk_unavailable。
+    tmpfs: ["/tmp", "/app/logs:size=64m,mode=1777"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    init: true
+    ports:
+      # 默认只绑本机：对外一律经 Caddy/反代；直连 8080 会绕过 HTTPS 与安全头。
+      # Loopback by default: expose only via Caddy/reverse proxy; direct 8080 bypasses HTTPS + headers.
+      - "${PANOPTES_BIND_ADDR:-127.0.0.1}:${PANOPTES_PORT:-8080}:8080"
+    volumes:
+      - panoptes_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    # 056 T024：资源上限。/ Resource limits.
+    # 062：2g→4g。API 进程常驻 anon≈1.9GiB（2026-11-26 实测），2g 几乎无余量；
+    # 分片上传已把 spool 移出内存（TMPDIR），4g 是常驻 + 并发请求的安全余量。
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_API_CPUS:-2.0}"
+          memory: ${PANOPTES_API_MEMORY:-4g}
+    restart: unless-stopped
+
+  worker:
+    image: *app-image
+    build: *app-build
+    command: ["python", "-m", "panoptes.platform", "worker", "--workers", "${PANOPTES_WORKERS:-2}"]
+    environment:
+      <<: *app-env
+      PANOPTES_EMBEDDED_WORKER: "0"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp", "/app/logs:size=64m,mode=1777"]  # 同 api：SDK ./logs/ 可写（见 api 注释）
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    init: true
+    volumes:
+      - panoptes_data:/data
+    healthcheck:
+      # 056 T024：从 pgrep 升级为 DB 心跳新鲜度（复用 health.py：worker 每 10s 写心跳，
+      # 超过 STALE_AFTER_S=30s 判 stale）。进程活着但卡死/断库也会变 unhealthy。
+      # 已知边界（契约 §5）：取最新一拍是聚合口径——一个新鲜 worker 会掩盖第二个死亡 worker；
+      # 逐 worker 检查留待 v2。migrate=False：探针绝不触发迁移。
+      # 056 T024: upgraded from pgrep to DB-heartbeat freshness (reuses health.py: workers beat every
+      # 10s; stale after STALE_AFTER_S=30s). A hung or DB-disconnected process also goes unhealthy.
+      # Known boundary (contract §5): latest-beat is aggregate — one fresh worker can mask a second
+      # dead one; per-worker checks are v2. migrate=False: the probe never runs migrations.
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - |
+          import os, sys
+          from panoptes.platform import health, repo
+          from panoptes.platform.db import Database
+          db = Database(os.environ["PANOPTES_DB_URL"], migrate=False)
+          sys.exit(0 if health.is_fresh(repo.latest_worker_heartbeat(db, "worker")) else 1)
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+    # 056 T024：资源上限（worker 内跑引擎子进程，解码吃 CPU/内存）。
+    # Resource limits (engine subprocesses decode video inside the worker cgroup).
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_WORKER_CPUS:-4.0}"
+          memory: ${PANOPTES_WORKER_MEMORY:-4g}
+    restart: unless-stopped
+
+  # 可选：TLS/反代。默认 :80（本机 HTTP）；设 PANOPTES_SITE_ADDRESS=example.com 自动 HTTPS。
+  # Optional TLS/reverse proxy. Default :80 (local HTTP); set PANOPTES_SITE_ADDRESS=example.com for auto HTTPS.
+  caddy:
+    # digest 固定（2026-11-24 快照）。/ Digest-pinned (2026-11-24 snapshot).
+    # 加固边界（如实）：caddy 绑 80/443 特权端口需要 root/CAP_NET_BIND_SERVICE，
+    # 故不加 no-new-privileges/cap_drop ALL；仅 tls profile 显式启用，默认不启动。
+    # Hardening boundary (honest): binding privileged ports 80/443 needs root or
+    # CAP_NET_BIND_SERVICE, so no-new-privileges/cap_drop ALL are NOT applied here;
+    # caddy only runs under the explicit tls profile and is off by default.
+    # CADDY_IMAGE 钩子供离线安装器覆盖；手工覆盖 MUST 用 digest。
+    image: ${CADDY_IMAGE:-caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
+    profiles: ["tls"]
+    environment:
+      PANOPTES_SITE_ADDRESS: ${PANOPTES_SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 可选：GC（profile ops）。默认 dry-run 只统计；--apply 才真正删除。
+  # Optional GC (profile ops). Default dry-run only counts; --apply actually deletes.
+  #
+  # 056 T024 定时说明 / Scheduling notes:
+  # 不在 compose 内做每日定时（避免"偷偷删数据"）；由宿主 cron/systemd timer 显式调度：
+  # No daily timer inside compose (no silent data deletion); schedule explicitly via host cron/systemd:
+  #   # crontab -e（每天 03:30，保留 30 天；RETENTION_DAYS=0 时 --apply 也是空操作）
+  #   # crontab -e (daily 03:30, keep 30 days; with RETENTION_DAYS=0 even --apply is a no-op)
+  #   30 3 * * * cd /path/to/repo && docker compose --env-file deploy/.env -f deploy/compose.yaml \
+  #       run --rm gc python -m panoptes.platform gc --apply >> var/log/gc-cron.log 2>&1
+  # 先 dry-run 核对再开 --apply / dry-run first, then enable --apply:
+  #   docker compose --env-file deploy/.env -f deploy/compose.yaml run --rm gc
+  # 保留期由 PANOPTES_RETENTION_DAYS / PANOPTES_VIDEO_RETENTION_DAYS 控制（0=不清理）。
+  # Retention is governed by PANOPTES_RETENTION_DAYS / PANOPTES_VIDEO_RETENTION_DAYS (0 = keep all).
+  gc:
+    image: *app-image
+    build: *app-build
+    profiles: ["ops"]
+    command: ["python", "-m", "panoptes.platform", "gc"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    volumes:
+      - panoptes_data:/data
+    # 056 T024：资源上限。/ Resource limits.
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_GC_CPUS:-1.0}"
+          memory: ${PANOPTES_GC_MEMORY:-512m}
+    restart: "no"
+
+volumes:
+  pgdata:
+  miniodata:
+  panoptes_data:
+  caddydata:
+  caddyconfig:

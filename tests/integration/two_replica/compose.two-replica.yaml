@@ -1,0 +1,98 @@
+# 056 T048 本地双副本模拟 override（quickstart §5；provisional）。
+# 用法：docker compose -p panoptes-2r --env-file tests/integration/two_replica/.env.2r \
+#         -f deploy/compose.yaml -f tests/integration/two_replica/compose.two-replica.yaml up -d
+# 说明：compose --scale 无法逐副本差异化 env（RESUME_LEADER），故以 api/api-b 双服务
+# 等价模拟 scale=2：api=leader(1)，api-b=非 leader(0)。端口改绑本机随机映射，
+# 测试直连两副本（= 无 sticky 的最坏情形，替代 ELB）。
+services:
+  api:
+    environment:
+      PANOPTES_REPLICAS: "2"
+      PANOPTES_RESUME_LEADER: "1"
+      PANOPTES_JWT_KEY: ${PANOPTES_JWT_KEY:?set PANOPTES_JWT_KEY}
+      PANOPTES_MEDIA_KEY: ${PANOPTES_MEDIA_KEY:?set PANOPTES_MEDIA_KEY}
+      PANOPTES_SECRET_KEY: ${PANOPTES_SECRET_KEY:?set PANOPTES_SECRET_KEY}
+    ports: !override
+      - "127.0.0.1::8080"
+
+  api-b:
+    image: ${PANOPTES_IMAGE:-panoptes-api:latest}
+    environment:
+      PANOPTES_DB_URL: postgresql://${POSTGRES_USER:-panoptes}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-panoptes}
+      PANOPTES_VAR_DIR: /data
+      PANOPTES_STORAGE_BACKEND: s3
+      PANOPTES_S3_ENDPOINT: http://minio:9000
+      PANOPTES_S3_BUCKET: ${PANOPTES_S3_BUCKET:-panoptes}
+      PANOPTES_S3_ACCESS_KEY: ${PANOPTES_S3_ACCESS_KEY:?set PANOPTES_S3_ACCESS_KEY}
+      PANOPTES_S3_SECRET_KEY: ${PANOPTES_S3_SECRET_KEY:?set PANOPTES_S3_SECRET_KEY}
+      PANOPTES_S3_REGION: ${PANOPTES_S3_REGION:-us-east-1}
+      PANOPTES_S3_SECURE: "0"
+      PANOPTES_S3_PATH_STYLE: "1"
+      PANOPTES_ADMIN_USER: ${PANOPTES_ADMIN_USER:-jamespang}
+      PANOPTES_ADMIN_PASSWORD: ${PANOPTES_ADMIN_PASSWORD:?set PANOPTES_ADMIN_PASSWORD}
+      PANOPTES_ADMIN_TENANT: ${PANOPTES_ADMIN_TENANT:-九问百目}
+      PANOPTES_DEFAULT_LANG: ${PANOPTES_DEFAULT_LANG:-zh}
+      PANOPTES_MAX_UPLOAD_MB: ${PANOPTES_MAX_UPLOAD_MB:-512}
+      PANOPTES_FRAME_CACHE_DIR: ${PANOPTES_FRAME_CACHE_DIR:-/data/cache/frames}
+      PANOPTES_SMALLMODEL_URL: ${PANOPTES_SMALLMODEL_URL:-}
+      PANOPTES_TENANT_CONCURRENCY: ${PANOPTES_TENANT_CONCURRENCY:-2}
+      PANOPTES_RATE_LIMIT_PER_MIN: ${PANOPTES_RATE_LIMIT_PER_MIN:-60}
+      PANOPTES_RATE_LIMIT_BURST: ${PANOPTES_RATE_LIMIT_BURST:-10}
+      PANOPTES_RETENTION_DAYS: ${PANOPTES_RETENTION_DAYS:-0}
+      PANOPTES_VIDEO_RETENTION_DAYS: ${PANOPTES_VIDEO_RETENTION_DAYS:-0}
+      PANOPTES_KEEP_LOCAL_ARTIFACTS: ${PANOPTES_KEEP_LOCAL_ARTIFACTS:-1}
+      PANOPTES_AGENT_RUNTIME: ${PANOPTES_AGENT_RUNTIME:-auto}
+      PANOPTES_AGENT_MAX_ITERATIONS: ${PANOPTES_AGENT_MAX_ITERATIONS:-6}
+      PANOPTES_AGENT_TIMEOUT_S: ${PANOPTES_AGENT_TIMEOUT_S:-40}
+      PANOPTES_AGENT_CONCURRENCY: ${PANOPTES_AGENT_CONCURRENCY:-2}
+      PANOPTES_AGENT_VERIFY_SSL: ${PANOPTES_AGENT_VERIFY_SSL:-1}
+      PANOPTES_ENV: ${PANOPTES_ENV:-production}
+      PANOPTES_COOKIE_SECURE: ${PANOPTES_COOKIE_SECURE:-auto}
+      PANOPTES_TRUST_PROXY_HEADERS: ${PANOPTES_TRUST_PROXY_HEADERS:-1}
+      PANOPTES_ALLOW_INSECURE_MODEL_URLS: ${PANOPTES_ALLOW_INSECURE_MODEL_URLS:-0}
+      PANOPTES_ALLOW_LOCAL_MODEL_URLS: ${PANOPTES_ALLOW_LOCAL_MODEL_URLS:-0}
+      PANOPTES_MODEL_URL_ALLOWED_HOSTS: ${PANOPTES_MODEL_URL_ALLOWED_HOSTS:-}
+      PANOPTES_BACKUP_PASSPHRASE: ${PANOPTES_BACKUP_PASSPHRASE:-}
+      PANOPTES_EXPOSE_INTERNAL_DOCS: ${PANOPTES_EXPOSE_INTERNAL_DOCS:-0}
+      PANOPTES_REDIS_URL: ${PANOPTES_REDIS_URL:-redis://redis:6379/0}
+      PANOPTES_LOGIN_RATE_PER_MIN: ${PANOPTES_LOGIN_RATE_PER_MIN:-20}
+      PANOPTES_LOGIN_RATE_BURST: ${PANOPTES_LOGIN_RATE_BURST:-10}
+      PANOPTES_LOGIN_MAX_FAILURES: ${PANOPTES_LOGIN_MAX_FAILURES:-8}
+      PANOPTES_EMBEDDED_WORKER: "0"
+      PANOPTES_HOST: 0.0.0.0
+      PANOPTES_PORT: "8080"
+      PANOPTES_REPLICAS: "2"
+      PANOPTES_RESUME_LEADER: "0"
+      PANOPTES_JWT_KEY: ${PANOPTES_JWT_KEY:?set PANOPTES_JWT_KEY}
+      PANOPTES_MEDIA_KEY: ${PANOPTES_MEDIA_KEY:?set PANOPTES_MEDIA_KEY}
+      PANOPTES_SECRET_KEY: ${PANOPTES_SECRET_KEY:?set PANOPTES_SECRET_KEY}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    init: true
+    ports:
+      - "127.0.0.1::8080"
+    volumes:
+      - panoptes_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "${PANOPTES_API_CPUS:-2.0}"
+          memory: ${PANOPTES_API_MEMORY:-2g}
+    restart: unless-stopped

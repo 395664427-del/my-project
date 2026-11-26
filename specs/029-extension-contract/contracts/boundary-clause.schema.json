@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/boundary-clause.schema.json",
+  "title": "BoundaryClauseSet",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["generated_at", "clauses", "unsourced"],
+  "properties": {
+    "generated_at": {"type": "string"},
+    "clauses": {"type": "array", "items": {"$ref": "#/$defs/clause"}},
+    "unsourced": {
+      "type": "array",
+      "description": "无法溯源的候选条款；不得进入正式文档（FR-022）",
+      "items": {"type": "object", "additionalProperties": true}
+    }
+  },
+  "$defs": {
+    "localized": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binding", "ref"],
+      "properties": {
+        "binding": {"enum": ["constitution", "file", "validator"]},
+        "ref": {"type": "string", "minLength": 1}
+      }
+    },
+    "clause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clause_id", "source", "category", "text"],
+      "properties": {
+        "clause_id": {"type": "string", "pattern": "^bc_[a-z0-9_]{3,64}$"},
+        "source": {"$ref": "#/$defs/source"},
+        "category": {
+          "enum": ["evidence", "night", "occlusion", "min_object", "resolution", "degradation", "claim"]
+        },
+        "text": {"$ref": "#/$defs/localized"},
+        "constraint_ref": {"type": "string"}
+      }
+    }
+  }
+}

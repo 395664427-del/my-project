@@ -1,0 +1,32 @@
+{
+  "zero_diff": true,
+  "diff_count": 9,
+  "hard_count": 0,
+  "hard_diffs": [],
+  "observational_count": 9,
+  "observational_diffs": [
+    "qa.med-01.answer.claims[0].evidence: 1 -> 2",
+    "qa.med-01.answer.coverage.inspected: 0.0 -> 20.0",
+    "qa.med-01.answer.coverage.sampled: 20.0 -> 0.0",
+    "qa.med-01.answer.limitations: 6 -> 4",
+    "qa.safety-01.answer.limitations: 7 -> 6",
+    "qa.safety-03.answer.claims[0].evidence: 1 -> 2",
+    "qa.safety-03.answer.coverage.inspected: 0.0 -> 14.0",
+    "qa.safety-03.answer.coverage.sampled: 14.0 -> 0.0",
+    "qa.safety-03.answer.limitations: 6 -> 4"
+  ],
+  "diffs": [
+    "qa.med-01.answer.claims[0].evidence: 1 -> 2",
+    "qa.med-01.answer.coverage.inspected: 0.0 -> 20.0",
+    "qa.med-01.answer.coverage.sampled: 20.0 -> 0.0",
+    "qa.med-01.answer.limitations: 6 -> 4",
+    "qa.safety-01.answer.limitations: 7 -> 6",
+    "qa.safety-03.answer.claims[0].evidence: 1 -> 2",
+    "qa.safety-03.answer.coverage.inspected: 0.0 -> 14.0",
+    "qa.safety-03.answer.coverage.sampled: 14.0 -> 0.0",
+    "qa.safety-03.answer.limitations: 6 -> 4"
+  ],
+  "schema_version": "parity-check/1",
+  "baseline": "/Users/jameswang/Desktop/AIVideoPlatform/specs/033-agent-capability-system/parity/baseline-2026-11-11.json",
+  "mode": "real"
+}

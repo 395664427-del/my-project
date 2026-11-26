@@ -1,0 +1,21 @@
+# 可选：pip install pre-commit && pre-commit install
+# 只放"快且确定"的检查；完整测试与 agent 回环留给 CI。
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: check-secrets
+        name: check secrets (workspace)
+        entry: ./scripts/check-secrets.sh
+        language: system
+        pass_filenames: false
+      - id: no-env-files
+        name: block .env / key material
+        entry: bash -c 'git diff --cached --name-only | grep -E "(^|/)(\\.env($|\\.)|.*\\.(key|pem|p12|pfx)$|credentials/|oauth/)" && exit 1 || exit 0'
+        language: system
+        pass_filenames: false

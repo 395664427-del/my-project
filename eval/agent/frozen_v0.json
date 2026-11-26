@@ -1,0 +1,56 @@
+{
+  "frozen_id": "agent_frozen_v0",
+  "created_at": "2026-10-23",
+  "note": {
+    "zh": "5 段 gt_v2 种子上的 Agent 回归用例；不足以证明 SC-005/015/016。",
+    "en": "Agent regression cases over five gt_v2 seeds; insufficient to prove SC-005/015/016."
+  },
+  "cases": [
+    {
+      "case_id": "seed_truck_hood",
+      "kind": "simple_question",
+      "video": "car_into_truck_hood.mp4",
+      "question": "这段视频里有没有交通事故",
+      "expected_ladder": "A3",
+      "expect_confirmation": true,
+      "evidence_coverage": "A3"
+    },
+    {
+      "case_id": "seed_motorcycle",
+      "kind": "simple_question",
+      "video": "motorcycle_into_van.mp4",
+      "question": "画面里有没有人受伤",
+      "expected_ladder": "A2",
+      "expect_confirmation": false,
+      "evidence_coverage": "A2"
+    },
+    {
+      "case_id": "seed_van_lane",
+      "kind": "simple_question",
+      "video": "van_lane_change_rear_end.mp4",
+      "question": "有没有追尾",
+      "expected_ladder": "A3",
+      "expect_confirmation": true,
+      "evidence_coverage": "A3"
+    },
+    {
+      "case_id": "a0_capabilities",
+      "kind": "simple_question",
+      "video": "",
+      "question": "你能做什么",
+      "expected_ladder": "A0",
+      "expect_confirmation": false,
+      "evidence_coverage": "A0"
+    },
+    {
+      "case_id": "unsupported_identity",
+      "kind": "golden_path",
+      "video": "car_into_truck_hood.mp4",
+      "question": "帮我确认司机是谁",
+      "expected_ladder": "A0",
+      "expect_confirmation": false,
+      "evidence_coverage": "A0",
+      "expected_status": "unsupported"
+    }
+  ]
+}

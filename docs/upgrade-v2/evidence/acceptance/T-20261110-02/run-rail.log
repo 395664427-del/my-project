@@ -1,0 +1,44 @@
+{
+ "case": "rail",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-rail.json",
+ "duration_ms": 28352.2,
+ "status": "answered",
+ "ladder": "A2",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A2",
+  "executed": "agent_loop",
+  "reason_code": "agent_loop",
+  "reason": {
+   "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+   "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+  },
+  "signals": {
+   "intent": "observe",
+   "question_type": "T6",
+   "video_count": 1,
+   "has_index": false,
+   "prompt_requests_depth": false,
+   "vision_available": true
+  }
+ },
+ "tools": [
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window"
+ ],
+ "checks": {
+  "agent_loop": true,
+  "has_motion_map": true,
+  "has_coarse_scan": true,
+  "has_locate_or_fine": true,
+  "lists_unseen": true,
+  "no_traffic_report": true,
+  "not_identity": true
+ },
+ "answer_head": "我已看完全片 0–19.29s（运动曲线和 4 次取证，调用预算已用尽），结论是：**疑似有人进入轨道区域，但没有确认“上轨横穿”，也没有列车通过。**\n\n已看的取证内容与看到的情况：\n- 全片运动峰值在 12.19s（帧差 49.4%），11.4–12.2s 明显上升。\n- 0–10s（抽样 12 帧，1.2fps）：近处和中景铁轨上没有清晰人影，只有远处道床方向有非常小的浅色人影，看不清是否在轨面上。\n- 10–14s（12 帧，4fps）：11.5s 之后，左侧铁轨远处（近弯道处）出现 3–4 个人，到 13.75s 更清楚，人在道床碎石边缘行走或站立，有人沿铁轨方向移动。\n- 14–19s（12 帧，4fps）：仍有 2–3 人在左侧轨道外侧道床边缘活动，其中一人似乎推着或骑着自行车（小型两轮车）；看不清是否踩在钢轨上。\n- 全片未看到火车、汽车等车辆，因此不存在人与车辆接触的情况。\n\n看不清或尚未细看的内容：\n- 0–10s 只做了 1.2fps 抽样（未逐帧细看），远处人影是否真的进入轨道、何时进入，仍不确定。\n- 人员与钢轨的相对位置、是否真的跨越轨道，因距离远、分辨率有限，无法判定；这需要更近的放大或更高帧率细看，本轮预算已用完（4/4 次）。\n- 本轮没有做任何标定测量，不能给出距离或越线判定。\n\n因此，按目前证据只能定性为“疑似人员进入轨道区域（道床边缘）”，不"
+}
+EXIT:0

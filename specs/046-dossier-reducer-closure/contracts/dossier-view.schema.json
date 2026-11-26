@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/046/dossier-view.schema.json",
+  "title": "046 Bounded DossierView Returned in Tool Responses",
+  "description": "Compact, bounded investigation dossier projection returned on every _tool_response so the ReAct model always observes authoritative working-set state changes.",
+  "$defs": {
+    "QuestionSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "status", "text_zh", "text_en", "claim_types"],
+      "properties": {
+        "question_id": {"type": "string", "minLength": 1},
+        "parent_id": {"type": ["string", "null"]},
+        "status": {"type": "string", "minLength": 1},
+        "text_zh": {"type": "string", "minLength": 1},
+        "text_en": {"type": "string", "minLength": 1},
+        "claim_types": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "HypothesisSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hypothesis_id", "question_id", "status", "statement_zh", "statement_en"],
+      "properties": {
+        "hypothesis_id": {"type": "string", "minLength": 1},
+        "question_id": {"type": "string", "minLength": 1},
+        "status": {"type": "string", "enum": ["proposed", "active", "supported", "falsified", "undetermined", "withdrawn"]},
+        "statement_zh": {"type": "string", "minLength": 1},
+        "statement_en": {"type": "string", "minLength": 1},
+        "next_capability_id": {"type": ["string", "null"]}
+      }
+    },
+    "HandleSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle_id", "kind", "source_id", "label", "t_last", "bbox_xyxy"],
+      "properties": {
+        "handle_id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "enum": ["tracklet", "entity"]},
+        "source_id": {"type": "string", "minLength": 1},
+        "label": {"type": "string"},
+        "t_last": {"type": "number", "minimum": 0},
+        "bbox_xyxy": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {"type": "number"}
+        }
+      }
+    },
+    "RejectedClaimSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "question_ids", "reopen_code", "missing_evidence_ids"],
+      "properties": {
+        "claim_id": {"type": "string", "minLength": 1},
+        "question_ids": {"type": "array", "items": {"type": "string"}},
+        "reopen_code": {"type": "string", "minLength": 1},
+        "missing_evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "reason_zh": {"type": "string"},
+        "reason_en": {"type": "string"}
+      }
+    },
+    "CoverageGapSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "window", "gap_kind"],
+      "properties": {
+        "source_id": {"type": "string", "minLength": 1},
+        "window": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {"type": "number", "minimum": 0}
+        },
+        "gap_kind": {"type": "string", "enum": ["unseen", "coarse_only", "failed_retryable"]}
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "working_set_revision",
+    "active_source_ids",
+    "open_required_questions",
+    "active_hypotheses",
+    "falsified_hypothesis_ids",
+    "entity_summary",
+    "rejected_claims",
+    "coverage_gaps",
+    "budget"
+  ],
+  "properties": {
+    "working_set_revision": {"type": "integer", "minimum": 1},
+    "active_source_ids": {"type": "array", "items": {"type": "string"}},
+    "open_required_questions": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {"$ref": "#/$defs/QuestionSummary"}
+    },
+    "active_hypotheses": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {"$ref": "#/$defs/HypothesisSummary"}
+    },
+    "falsified_hypothesis_ids": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"type": "string"}
+    },
+    "entity_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["detection_count", "unique_tracklet_count", "candidate_entity_count", "unique_entity_count", "handles"],
+      "properties": {
+        "detection_count": {"type": ["integer", "null"], "minimum": 0},
+        "unique_tracklet_count": {"type": ["integer", "null"], "minimum": 0},
+        "candidate_entity_count": {"type": ["integer", "null"], "minimum": 0},
+        "unique_entity_count": {"type": ["integer", "null"], "minimum": 0},
+        "handles": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {"$ref": "#/$defs/HandleSummary"}
+        }
+      }
+    },
+    "rejected_claims": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {"$ref": "#/$defs/RejectedClaimSummary"}
+    },
+    "proposed_claim_ids": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {"type": "string"}
+    },
+    "coverage_gaps": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"$ref": "#/$defs/CoverageGapSummary"}
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

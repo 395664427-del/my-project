@@ -1,0 +1,12 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'] });
+const page=await browser.newPage({viewport:{width:1920,height:1080}});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&speed=8',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(5000);
+await page.evaluate(()=>window.__PARIS__.runtime.audio?.setMuted?.(true));
+await page.waitForTimeout(28000);
+const st=await page.evaluate(()=>{const P=window.__PARIS__,r=P.runtime;return {t:r.t,ph:r.phaseIndex,ev:!!document.querySelector('#evImg')?.getAttribute('src'),threat:document.querySelector('#threatLevel')?.textContent,recs:document.querySelectorAll('.rec, .reco, [data-rec]').length,msgs:document.querySelectorAll('.msg').length,coverage:document.querySelector('#statCoverage')?.textContent};});
+console.log('STATE',JSON.stringify(st));
+await page.screenshot({path:'/tmp/clash_1920.png',timeout:12000});
+console.log('shot');
+await browser.close();

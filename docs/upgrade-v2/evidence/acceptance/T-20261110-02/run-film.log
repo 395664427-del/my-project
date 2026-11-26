@@ -1,0 +1,67 @@
+{
+ "case": "film",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-02/trace-film.json",
+ "duration_ms": 136114.5,
+ "status": "answered",
+ "ladder": "A2",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A2",
+  "executed": "agent_loop",
+  "reason_code": "agent_loop",
+  "reason": {
+   "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+   "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+  },
+  "signals": {
+   "intent": "analyze",
+   "question_type": "T8",
+   "video_count": 1,
+   "has_index": false,
+   "prompt_requests_depth": false,
+   "vision_available": true
+  }
+ },
+ "tools": [
+  "inspect_video_window",
+  "probe_scene",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "read_frame_text",
+  "read_frame_text",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window",
+  "inspect_video_window"
+ ],
+ "checks": {
+  "agent_loop": true,
+  "has_motion_map": true,
+  "has_coarse_scan": true,
+  "has_locate_or_fine": true,
+  "lists_unseen": true,
+  "no_traffic_report": true,
+  "not_identity": false
+ },
+ "answer_head": "看完了。这片不是监控视频，是一部带“老电影频道 / bilibili”水印和黄色时间戳的高清修复老片，人物穿民国式长衫、旗袍，场景探测结果为“其他场景”，平台推荐的贴合包是“电影叙事索引”（zone_intrusion 不适用）。以下是画面能看到的内容，不含身份确认。\n\n主要人物（按出现频次）\n\n- 一名女性：深色高领长衣/旗袍式打扮，贯穿全片，单人镜头最多。26s 提篮子行走、238s 室内桌前拿起一叠纸状物并走向门口、292s 水边、378s 站在带铁栏杆的露台上独自望向远处、432s 起与一名男性在户外、546–592s 室内。\n- 一名戴帽男性：深色中式上衣、圆顶便帽。352s 独自在砖堆废墟弯腰搬砖、捡砖；432s 起与那位女性同框。\n- 一名不戴帽男性：深色立领上衣、袖口露白衬里。106–112s 独自走向格纹木门、侧身推门；184–190s 与另一名男性同框；214–226s 面带微笑朝画面左侧外说话，225s 附近有叠影转场。\n- 开头 0–1.2s：土路上三名背影同行，左侧与中间疑似手臂相连（逆光看不清是牵手还是递物）。\n\n关系（只描述同框与互动）\n\n- 男女二人是本片段唯一有明确双人互动的一组，大致是“交接—交谈—分别”一段：432–438s 在废墟前相对站立、相距约一臂多、无接触；484–486s 手部交接一个白色物件；490–534s 男性说话并打手势、女性"
+}
+EXIT:0

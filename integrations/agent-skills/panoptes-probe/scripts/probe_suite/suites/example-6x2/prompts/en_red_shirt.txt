@@ -1,0 +1,1 @@
+Look only at the front row: is anyone wearing red or pink? Is anyone holding up a phone to take photos? Give the seconds and the screen position (left / centre / right). If it is too blurred to tell, say so - do not guess.

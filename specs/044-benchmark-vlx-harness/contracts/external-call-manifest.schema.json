@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/044/external-call-manifest.schema.json",
+  "title": "ExternalCallManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "external_attempt_id", "public_request_id", "endpoint_fingerprint", "model", "parameters_hash", "egress_grant", "status", "answer_artifact_ref", "sse_stats", "stop_status", "stop_error", "late_result_status", "usage", "created_at", "ended_at"],
+  "properties": {
+    "schema_version": {"const": "044-external-call-manifest@1"},
+    "external_attempt_id": {"type": "string", "minLength": 1},
+    "public_request_id": {"type": ["string", "null"]},
+    "endpoint_fingerprint": {"type": "string", "minLength": 8},
+    "model": {"const": "vlx-vr"},
+    "parameters_hash": {"type": "string", "minLength": 8},
+    "egress_grant": {"$ref": "#/$defs/EgressGrant"},
+    "status": {"enum": ["prepared", "streaming", "content_finished", "completed", "failed", "timed_out", "cancel_requested", "stop_sent", "stop_failed", "cancelled", "invalid_output"]},
+    "answer_artifact_ref": {"type": ["string", "null"]},
+    "sse_stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_count", "response_bytes", "answer_chars", "reasoning_chars_discarded", "reasoning_bytes_discarded", "empty_choices_seen", "done_seen"],
+      "properties": {
+        "event_count": {"type": "integer", "minimum": 0},
+        "response_bytes": {"type": "integer", "minimum": 0},
+        "answer_chars": {"type": "integer", "minimum": 0},
+        "reasoning_chars_discarded": {"type": "integer", "minimum": 0},
+        "reasoning_bytes_discarded": {"type": "integer", "minimum": 0},
+        "empty_choices_seen": {"type": "boolean"},
+        "done_seen": {"type": "boolean"}
+      }
+    },
+    "stop_status": {"enum": ["not_requested", "requested", "succeeded", "failed"]},
+    "stop_error": {"anyOf": [{"$ref": "#/$defs/LocalizedReason"}, {"type": "null"}]},
+    "late_result_status": {"enum": ["none", "rejected_cancelled", "rejected_superseded", "rejected_revision"]},
+    "usage": {"type": ["object", "null"], "description": "Public usage only; missing usage remains null and is never normalized to zero."},
+    "created_at": {"type": "string", "format": "date-time"},
+    "ended_at": {"type": ["string", "null"], "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "completed"}}},
+      "then": {
+        "properties": {
+          "public_request_id": {"type": "string", "minLength": 1},
+          "answer_artifact_ref": {"type": "string", "minLength": 1},
+          "sse_stats": {"properties": {"done_seen": {"const": true}, "answer_chars": {"minimum": 1}}},
+          "egress_grant": {"properties": {"status": {"const": "deleted"}}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "LocalizedReason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason_code", "detail_zh", "detail_en"],
+      "properties": {
+        "reason_code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "detail_zh": {"type": "string", "minLength": 1},
+        "detail_en": {"type": "string", "minLength": 1}
+      }
+    },
+    "EgressGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grant_id", "tenant_id", "user_id", "case_id", "attempt_id", "approval_ref", "storage_key", "url_sha256", "expires_at", "status", "quarantine_ref", "deleted_at", "deletion_error"],
+      "properties": {
+        "grant_id": {"type": "string", "minLength": 1},
+        "tenant_id": {"type": "string", "minLength": 1},
+        "user_id": {"type": "string", "minLength": 1},
+        "case_id": {"type": "string", "minLength": 1},
+        "attempt_id": {"type": "string", "minLength": 1},
+        "approval_ref": {"type": "string", "minLength": 8},
+        "storage_key": {"type": "string", "pattern": "^tasks/[^/]+/[^/]+/[^/]+/.+$"},
+        "url_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "status": {"enum": ["created", "active", "deleted", "delete_failed", "expired"]},
+        "quarantine_ref": {"type": ["string", "null"], "description": "Required while deletion is unresolved; retained as historical evidence after cleanup."},
+        "deleted_at": {"type": ["string", "null"], "format": "date-time"},
+        "deletion_error": {"anyOf": [{"$ref": "#/$defs/LocalizedReason"}, {"type": "null"}]}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "delete_failed"}}}, "then": {"properties": {"quarantine_ref": {"type": "string", "minLength": 1}, "deletion_error": {"$ref": "#/$defs/LocalizedReason"}}}},
+        {"if": {"properties": {"status": {"const": "deleted"}}}, "then": {"properties": {"deleted_at": {"type": "string", "format": "date-time"}}}}
+      ]
+    }
+  }
+}

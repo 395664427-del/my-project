@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes://056/contracts/format-matrix.schema.json",
+  "title": "FormatMatrixEntry",
+  "description": "格式接收矩阵逐格式实测台账条目（056 FR-002 / SC-001）。台账为 JSONL（var/format_matrix/ledger.jsonl，不入 Git）；媒体样本只登记引用不入库。未实测格式不得宣称支持；disposition 与 analysis_compatible 必须来自真实解码实测，不得硬编码。",
+  "type": "object",
+  "required": ["container", "codec", "sample_ref", "upload_accepted", "disposition", "analysis_compatible", "ffmpeg_build", "tested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "container": {
+      "type": "string",
+      "description": "ffprobe format_name 原值（如 mov,mp4,m4a,3gp,3g2,mj2 / matroska,webm / mpeg / mpegts / avi / flv / asf / ogv / rm）",
+      "minLength": 1
+    },
+    "codec": {
+      "type": "string",
+      "description": "视频流 codec_name（如 h264 / hevc / mpeg4 / vp9 / av1 / wmv3 / rv40 / mpeg2video）",
+      "minLength": 1
+    },
+    "sample_ref": {
+      "type": "string",
+      "description": "语料样本引用：合成夹具 id（synthetic:<seed>:<container>:<codec>）或真实语料清单引用（videoTest:<file> / demo_corpus:<id>）；媒体本体不入 Git"
+    },
+    "upload_accepted": {
+      "type": "boolean",
+      "description": "POST /api/videos 是否受理（服务端解码验证口径，FR-001）"
+    },
+    "disposition": {
+      "enum": ["accepted_asis", "remuxed", "transcoded_analysis_copy", "capability_gap", "rejected_undecodable"],
+      "description": "入库处置：原样受理 / 无损 remux faststart / 转码分析副本 / 显式能力缺口 / 诚实拒绝（FR-003/004）"
+    },
+    "analysis_compatible": {
+      "type": "boolean",
+      "description": "分析解码器（cv2 路径）实测 1 帧解码是否成功——经验门，不是静态白名单推断（R2）"
+    },
+    "browser_playable": {
+      "type": ["boolean", "null"],
+      "description": "归一化产物浏览器 Range 点播可播性（未测=null，不得以 true 冒充）"
+    },
+    "reject_reason": {
+      "type": ["string", "null"],
+      "description": "拒绝/能力缺口原因码（双语 i18n key，如 upload.video_unreadable / upload.codec_gap）；受理时 null"
+    },
+    "timebase_agreement_ms": {
+      "type": ["number", "null"],
+      "description": "入库/点播/分析三口径最大时长差（毫秒）；SC-001 门 <100；未测=null",
+      "minimum": 0
+    },
+    "ffmpeg_build": {
+      "type": "string",
+      "description": "系统 ffmpeg 版本指纹（如 ffmpeg 8.1 homebrew）"
+    },
+    "opencv_build": {
+      "type": ["string", "null"],
+      "description": "opencv-python wheel 版本（cv2 解码能力随 wheel 构建变化，必须记录）"
+    },
+    "tested_at": {
+      "type": "string",
+      "format": "date",
+      "description": "实测日期 YYYY-MM-DD"
+    },
+    "provisional": {
+      "type": "boolean",
+      "description": "合成夹具结果=true；真实语料（22 段 MPEG-PS 等）实测后方可 false（宪法 VI 口径）"
+    }
+  }
+}

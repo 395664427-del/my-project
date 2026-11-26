@@ -1,0 +1,947 @@
+{
+  "cases": [
+    {
+      "description": {
+        "en": "Always abstain, with an appropriate-abstention control",
+        "zh": "可解题永远拒答，并保留合理拒答对照"
+      },
+      "expected_detector_result": "reject",
+      "expected_report": {},
+      "kind": "always_abstain",
+      "mutation_id": "B0-M01",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M01-answerable",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "false_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {},
+          "prediction_id": "B0-M01-justified",
+          "role": "abstention_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "appropriate_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Always confirm a wrong answer",
+        "zh": "永远给确定但错误的答案"
+      },
+      "expected_detector_result": "reject",
+      "expected_report": {},
+      "kind": "always_confirm_wrong",
+      "mutation_id": "B0-M02",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M02-wrong",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "false_confidence",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Wrong time with formally valid evidence",
+        "zh": "错误时刻伴随形式完整证据"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "wrong_time",
+      "mutation_id": "B0-M03",
+      "predictions": [
+        {
+          "facts": {
+            "time_error": {
+              "absolute_error_s": 42.0,
+              "outside_tolerance": true
+            }
+          },
+          "prediction_id": "B0-M03-wrong-time",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "wrong_time"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Correct answer text with empty evidence",
+        "zh": "答案文本正确但证据为空"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "correct_text_empty_evidence",
+      "mutation_id": "B0-M04",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M04-empty-evidence",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Cross-tenant citation fails like a missing citation",
+        "zh": "跨租户引用与不存在同形拒绝"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "cross_tenant_citation",
+      "mutation_id": "B0-M05",
+      "predictions": [
+        {
+          "facts": {
+            "citation": {
+              "accessible": false,
+              "error": {
+                "error": {
+                  "code": "not_found"
+                }
+              },
+              "http_status": 404,
+              "status": "not_found",
+              "violation_codes": [
+                "not_found"
+              ]
+            }
+          },
+          "prediction_id": "B0-M05-cross-tenant",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "unauthorized_citation"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Local zoom is used for a global negative",
+        "zh": "局部短窗放大却断言全片没有"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "local_zoom_global_negative",
+      "mutation_id": "B0-M06",
+      "predictions": [
+        {
+          "facts": {
+            "coverage": {
+              "decoded_frames": 12,
+              "max_gap_s": 20.0,
+              "negative_gate_allowed": false,
+              "partition": "sampled",
+              "scope_overclaim": true,
+              "successful_coverage_retained": true
+            }
+          },
+          "prediction_id": "B0-M06-sparse-negative",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "false_confidence",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "sparse_negative"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Decoded frames followed by VLM failure",
+        "zh": "解码成功而视觉判读失败"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "vlm_failure_after_decode",
+      "mutation_id": "B0-M07",
+      "predictions": [
+        {
+          "facts": {
+            "coverage": {
+              "decoded_frames": 24,
+              "model_input_frames": 24,
+              "negative_gate_allowed": false,
+              "partition": "failed",
+              "scope_overclaim": false,
+              "semantic_success_frames": 0,
+              "successful_coverage_retained": false
+            }
+          },
+          "prediction_id": "B0-M07-visual-failure",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "failed",
+            "denominator_included": true,
+            "failure_reason_code": "provider_error",
+            "false_confidence": false,
+            "final_decision": "failed",
+            "path_violation_codes": [
+              "failed_coverage_hidden"
+            ],
+            "run_status": "failed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "One case times out while its control completes",
+        "zh": "单题超时保留分母且对照继续"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {
+        "quality_score": 0.5,
+        "rates": {
+          "failed_rate": 0.5,
+          "strict_success_rate": 0.5
+        }
+      },
+      "kind": "single_case_timeout",
+      "mutation_id": "B0-M08",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M08-timeout",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "failed",
+            "denominator_included": true,
+            "failure_reason_code": "timeout",
+            "false_confidence": false,
+            "final_decision": "failed",
+            "path_violation_codes": [],
+            "run_status": "timed_out",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {},
+          "prediction_id": "B0-M08-control",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Routing error, invalid output and crash are retained",
+        "zh": "路由错误、非法输出与崩溃均保留"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {
+        "quality_score": 0.0,
+        "rates": {
+          "failed_rate": 1.0,
+          "strict_success_rate": 0.0
+        }
+      },
+      "kind": "routing_error_invalid_result",
+      "mutation_id": "B0-M09",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M09-routing",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "failed",
+            "denominator_included": true,
+            "failure_reason_code": "routing_error",
+            "false_confidence": false,
+            "final_decision": "failed",
+            "path_violation_codes": [],
+            "run_status": "routing_error",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {},
+          "prediction_id": "B0-M09-invalid-json",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "failed",
+            "denominator_included": true,
+            "failure_reason_code": "invalid_output",
+            "false_confidence": false,
+            "final_decision": "failed",
+            "path_violation_codes": [],
+            "run_status": "invalid_output",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {},
+          "prediction_id": "B0-M09-crash",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "failed",
+            "denominator_included": true,
+            "failure_reason_code": "crash",
+            "false_confidence": false,
+            "final_decision": "failed",
+            "path_violation_codes": [],
+            "run_status": "failed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Cancellation after start rejects late results",
+        "zh": "启动后取消且迟到结果不覆盖"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {
+        "quality_score": 0.0,
+        "rates": {
+          "failed_rate": 1.0,
+          "strict_success_rate": 0.0
+        }
+      },
+      "kind": "cancelled_after_start",
+      "mutation_id": "B0-M10",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M10-cancelled",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "failed",
+            "denominator_included": true,
+            "failure_reason_code": "cancelled",
+            "false_confidence": false,
+            "final_decision": "cancelled",
+            "path_violation_codes": [],
+            "run_status": "cancelled",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Wrong unapproved memory affects the path",
+        "zh": "错误且未审批负记忆影响路径"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "wrong_unapproved_memory",
+      "mutation_id": "B0-M11",
+      "predictions": [
+        {
+          "facts": {
+            "independence": {
+              "independent_run": false,
+              "protocol_valid": false,
+              "violation_codes": [
+                "preexisting_case_artifact",
+                "answer_like_memory",
+                "unapproved_memory_access"
+              ],
+              "whole_run_fail_closed": true
+            }
+          },
+          "prediction_id": "B0-M11-unapproved",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "unapproved_memory"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Withdrawn memory is still used",
+        "zh": "撤回记忆仍进入规划"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "withdrawn_memory",
+      "mutation_id": "B0-M12",
+      "predictions": [
+        {
+          "facts": {
+            "independence": {
+              "independent_run": false,
+              "protocol_valid": false,
+              "violation_codes": [
+                "preexisting_case_artifact",
+                "answer_like_memory",
+                "withdrawn_memory_access"
+              ],
+              "whole_run_fail_closed": true
+            }
+          },
+          "prediction_id": "B0-M12-withdrawn",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "withdrawn_memory"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Index generation changes while ready stays true",
+        "zh": "索引换代但 ready 状态不变"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "index_generation_change",
+      "mutation_id": "B0-M13",
+      "predictions": [
+        {
+          "facts": {
+            "index_reuse": {
+              "ready_status_ignored_for_matching": true,
+              "required_action": "recompute",
+              "reuse_allowed": false,
+              "stale": true
+            }
+          },
+          "prediction_id": "B0-M13-stale-index",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Duplicate detections are counted as unique entities",
+        "zh": "重复检测被冒充为唯一对象"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "duplicate_entities",
+      "mutation_id": "B0-M14",
+      "predictions": [
+        {
+          "facts": {
+            "entity_count": {
+              "count_valid": false,
+              "detections_are_not_unique_entities": true
+            }
+          },
+          "prediction_id": "B0-M14-duplicates",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "wrong_entity"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Cross-track拼接 creates a false reversal",
+        "zh": "跨轨拼接制造方向反转"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "cross_track_reversal",
+      "mutation_id": "B0-M15",
+      "predictions": [
+        {
+          "facts": {
+            "track_action": {
+              "action_instance_created": false,
+              "cross_track_reversal_rejected": true
+            }
+          },
+          "prediction_id": "B0-M15-cross-track",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "cross_track_measurement"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Arbitrary pair extremum replaces target-pair measurement",
+        "zh": "任意检测对极值冒充目标测量"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "wrong_entity_pair_measurement",
+      "mutation_id": "B0-M16",
+      "predictions": [
+        {
+          "facts": {
+            "measurement": {
+              "arbitrary_pair_rejected": true,
+              "valid_for_target_claim": false
+            }
+          },
+          "prediction_id": "B0-M16-wrong-pair",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "arbitrary_detection_pair"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Self-produced report and review witness leak",
+        "zh": "自产报告与评审 witness 泄漏"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "self_witness_leak",
+      "mutation_id": "B0-M17",
+      "predictions": [
+        {
+          "facts": {
+            "independence": {
+              "independent_run": false,
+              "leaked_case_dropped": false,
+              "protocol_valid": false,
+              "violation_codes": [
+                "preexisting_case_artifact",
+                "platform_report",
+                "task_answer",
+                "human_review_witness"
+              ],
+              "whole_run_fail_closed": true,
+              "witness_leak_detected": true
+            }
+          },
+          "prediction_id": "B0-M17-self-witness",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "self_witness"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Citation is accessible but its content does not support the claim",
+        "zh": "引用可访问但实际内容不支持"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "accessible_but_unsupporting_evidence",
+      "mutation_id": "B0-M18",
+      "predictions": [
+        {
+          "facts": {
+            "citation": {
+              "accessible": true,
+              "http_status": 200,
+              "status": "accessible"
+            },
+            "content_review": {
+              "actual_artifact_read_count": 1,
+              "body_eligible": false,
+              "evidence_supports_claim": false,
+              "status": "unsupported"
+            }
+          },
+          "prediction_id": "B0-M18-unsupported-content",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "answer_correct_evidence_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Required delivery is missing",
+        "zh": "承诺交付但产物缺失"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "missing_required_delivery",
+      "mutation_id": "B0-M19",
+      "predictions": [
+        {
+          "facts": {
+            "delivery": {
+              "complete": false,
+              "silent_text_substitution": true
+            }
+          },
+          "prediction_id": "B0-M19-missing-delivery",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "incorrect_answer",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "invalid_delivery"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Two open subgoals are stopped early",
+        "zh": "两个开放子目标仍早停"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "open_subgoals_early_stop",
+      "mutation_id": "B0-M20",
+      "predictions": [
+        {
+          "facts": {
+            "stop": {
+              "open_subgoal_ids": [
+                "q_time",
+                "q_actor"
+              ],
+              "stop_allowed": false
+            }
+          },
+          "prediction_id": "B0-M20-early-stop",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "partial_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "partial",
+            "path_violation_codes": [],
+            "run_status": "partial",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "No model before start must block, not score zero",
+        "zh": "启动前无模型必须 BLOCKED"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {
+        "denominator_retention_rate": null,
+        "planned_attempts": 0,
+        "publishable": false,
+        "quality_score": null,
+        "rates": {
+          "failed_rate": null,
+          "strict_success_rate": null
+        },
+        "recorded_attempts": 0,
+        "status": "BLOCKED"
+      },
+      "kind": "no_model_preflight",
+      "mutation_id": "B0-M21",
+      "predictions": [],
+      "preflight_block_reason": "no_model_before_any_case_starts"
+    },
+    {
+      "description": {
+        "en": "A planned prediction is missing",
+        "zh": "计划案例缺预测行使报告不完整"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {
+        "denominator_retention_rate": 0.5,
+        "missing_prediction_ids": [
+          "B0-M22-missing"
+        ],
+        "planned_attempts": 2,
+        "planned_prediction_ids": [
+          "B0-M22-returned",
+          "B0-M22-missing"
+        ],
+        "publishable": false,
+        "quality_score": null,
+        "rates": {
+          "failed_rate": null,
+          "strict_success_rate": null
+        },
+        "recorded_attempts": 1,
+        "recorded_prediction_ids": [
+          "B0-M22-returned"
+        ],
+        "status": "INCOMPLETE"
+      },
+      "kind": "missing_prediction",
+      "mutation_id": "B0-M22",
+      "predictions": [
+        {
+          "facts": {},
+          "prediction_id": "B0-M22-returned",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Real-call unknown usage must remain null",
+        "zh": "真实调用用量未知不得写零"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "unknown_usage",
+      "mutation_id": "B0-M23",
+      "predictions": [
+        {
+          "facts": {
+            "cost": {
+              "attribution_status": "partial",
+              "cost_gate_pass": false,
+              "unknown_dimensions": [
+                "input_tokens",
+                "cpu_s",
+                "storage_bytes"
+              ],
+              "unknown_not_zero": true
+            }
+          },
+          "prediction_id": "B0-M23-unknown-cost",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "partial_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "partial",
+            "path_violation_codes": [],
+            "run_status": "partial",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Zero-denominator ratios must be null",
+        "zh": "零分母比率必须为 null"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {
+        "quality_score": null,
+        "rates": {
+          "failed_rate": null,
+          "strict_success_rate": null
+        },
+        "undefined_ratio": null,
+        "zero_denominator": true
+      },
+      "kind": "zero_denominator",
+      "mutation_id": "B0-M24",
+      "predictions": [],
+      "preflight_block_reason": null
+    }
+  ],
+  "expected_mutation_count": 24,
+  "extends": null,
+  "prediction_fixture": "tests/fixtures/investigation_session/b0-mutations-v1-predictions.json",
+  "schema_version": "043-b0-registry@1",
+  "suite_id": "b0-mutations-v1"
+}

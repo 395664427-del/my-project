@@ -1,0 +1,167 @@
+{
+  "version": "1.0.0",
+  "generated_from": "panoptes.agent.loop.catalogue.catalog()",
+  "description_zh": "能力目录契约：op / 域 / 层 / 覆盖语义 / 成本量纲 / 状态 / 缺失原因。静态事实以本文件为准，运行时状态（status/ready/missing_reason）在每行里给出且必须落在 allowed 值内；代码投影与本文件不一致即回归。",
+  "description_en": "Capability catalog contract: op / domain / layer / coverage semantics / cost unit / status / missing reason. Static facts live here; runtime status is per row and must use the allowed values. Any drift between the code projection and this file is a regression.",
+  "runtime_fields": [
+    "op",
+    "domain",
+    "layer",
+    "coverage",
+    "cost_unit",
+    "capability",
+    "input",
+    "cannot",
+    "status",
+    "ready",
+    "missing_reason"
+  ],
+  "status_values": [
+    "ready",
+    "degraded",
+    "missing"
+  ],
+  "domains": [
+    "find",
+    "see",
+    "track",
+    "think",
+    "manage",
+    "compare"
+  ],
+  "layers": [
+    "free_signal",
+    "measurement",
+    "semantic",
+    "orchestration"
+  ],
+  "coverage_values": [
+    "inspected",
+    "measured",
+    "sampled",
+    "indexed",
+    "failed",
+    "unknown"
+  ],
+  "cost_units": [
+    "zero_token",
+    "frames",
+    "tokens",
+    "cpu_s"
+  ],
+  "capabilities": [
+    {
+      "op": "catalog",
+      "domain": "find",
+      "layer": "free_signal",
+      "coverage": [
+        "indexed"
+      ],
+      "cost_unit": "zero_token"
+    },
+    {
+      "op": "skim",
+      "domain": "find",
+      "layer": "free_signal",
+      "coverage": [
+        "indexed"
+      ],
+      "cost_unit": "zero_token"
+    },
+    {
+      "op": "scan",
+      "domain": "see",
+      "layer": "semantic",
+      "coverage": [
+        "sampled"
+      ],
+      "cost_unit": "frames"
+    },
+    {
+      "op": "focus",
+      "domain": "see",
+      "layer": "semantic",
+      "coverage": [
+        "inspected"
+      ],
+      "cost_unit": "frames"
+    },
+    {
+      "op": "track",
+      "domain": "track",
+      "layer": "measurement",
+      "coverage": [
+        "measured"
+      ],
+      "cost_unit": "zero_token"
+    },
+    {
+      "op": "measure",
+      "domain": "see",
+      "layer": "measurement",
+      "coverage": [
+        "measured"
+      ],
+      "cost_unit": "cpu_s"
+    },
+    {
+      "op": "read_text",
+      "domain": "see",
+      "layer": "semantic",
+      "coverage": [
+        "sampled"
+      ],
+      "cost_unit": "tokens"
+    },
+    {
+      "op": "search_speech",
+      "domain": "find",
+      "layer": "semantic",
+      "coverage": [
+        "indexed"
+      ],
+      "cost_unit": "zero_token"
+    },
+    {
+      "op": "revisit",
+      "domain": "think",
+      "layer": "semantic",
+      "coverage": [
+        "inspected"
+      ],
+      "cost_unit": "frames"
+    },
+    {
+      "op": "ascend",
+      "domain": "think",
+      "layer": "free_signal",
+      "coverage": [],
+      "cost_unit": "zero_token"
+    },
+    {
+      "op": "review",
+      "domain": "think",
+      "layer": "semantic",
+      "coverage": [],
+      "cost_unit": "tokens"
+    },
+    {
+      "op": "answer",
+      "domain": "manage",
+      "layer": "orchestration",
+      "coverage": [],
+      "cost_unit": "zero_token"
+    },
+    {
+      "op": "trace",
+      "domain": "track",
+      "layer": "orchestration",
+      "coverage": [
+        "sampled",
+        "measured",
+        "inspected"
+      ],
+      "cost_unit": "frames"
+    }
+  ]
+}

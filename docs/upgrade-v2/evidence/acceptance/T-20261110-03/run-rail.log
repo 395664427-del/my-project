@@ -1,0 +1,38 @@
+{
+ "case": "rail",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-rail.json",
+ "duration_ms": 27166.3,
+ "status": "answered",
+ "ladder": "A2",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A2",
+  "executed": "agent_loop",
+  "reason_code": "agent_loop",
+  "reason": {
+   "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+   "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+  },
+  "signals": {
+   "intent": "observe",
+   "question_type": "T6",
+   "video_count": 1,
+   "has_index": false,
+   "prompt_requests_depth": false,
+   "vision_available": true
+  }
+ },
+ "checks": {
+  "agent_loop": true,
+  "has_motion_map": true,
+  "has_coarse_scan": true,
+  "has_locate_or_fine": true,
+  "lists_unseen": true,
+  "no_traffic_report": true,
+  "not_identity": true
+ },
+ "result": "passed",
+ "answer_head": "有，本次观察到的画面里确实有人在轨道区域内活动（这是画面观察，不等于已确认事故）。\n\n- 全片 19.3s 的运动曲线显示，峰值出现在 12.19s（49.4%），11.4s 和 17.9s 也有小峰。\n- 0–10.5s（扫描抽样，约 1.1–1.6fps）：轨道上和两侧都没有看到人，也没有侵入物。\n- 10.5–14.5s（逐帧 4fps，16 帧）：左侧（近端）轨道区域内出现人员，位置在道心或轨道边缘，移动幅度小，没有奔跑横穿；这段没有列车经过，也没有看到人与车接触。\n- 14.5–19.3s（逐帧 4fps，16 帧）：两个人在左侧轨道上持续停留（其中一人似乎推着或骑着自行车、摩托车），位置变化不大，没有看到他们离开轨道；这段同样没有列车驶近或通过。\n\n看不清或没细看的地方：\n- 0–10.5s 只做了粗抽样，没有逐帧看；如果侵入更早就开始了，可能漏掉。\n- 人员距离较远，是否跨轨、身份、是否有人在轨道旁作业，以及是否有人上轨的精确秒数边界（大约 11s 左右进入），都没能看清。\n- 全片没有看到列车通过，因此“人车冲突”在本视频内无从判断。\n\n如果你需要把这次观察定性地写入事件（轨道侵入）、并生成完整报告，可以在界面发起全流程分析或对应场景 Skill，由界面确认后再执行；我这边没有写操作，不能登记事件或导出证据。本轮取证调用次数已用完（4/4），如需再细看某一段，可以下一轮指定区间。\n\n【覆盖声明】已细看 8.8s、测量 0.0s、抽样 10.5s、仅运动索引 0.0s，未知 0.0s（全片 19.3s）。\n未看/未细看区间：0.0–10.5s；这些区间不能当作“没有”。"
+}

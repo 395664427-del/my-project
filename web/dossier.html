@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Video Arts · 区域案卷</title>
+<link rel="stylesheet" href="app/tokens.css?v=20261119c">
+<link rel="stylesheet" href="app/app.css?v=20261119c">
+<link rel="stylesheet" href="app/proto.css?v=20261124h">
+<link rel="stylesheet" href="app/harmony.css?v=20261124f">
+<link rel="stylesheet" href="app/translate.css?v=20261120b">
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  /* 055 T048 区域案卷（US5）：多视频 → 异步勘查（202+轮询）→ 确定性融合 → 区域案卷 */
+  import { mount } from "./app/shell.js?v=20261124h";
+  import { view } from "./app/views/dossier.js?v=20261123a";
+  mount({ view, active: "dossier.html", navActive: "dossier.html" });
+</script>
+</body>
+</html>

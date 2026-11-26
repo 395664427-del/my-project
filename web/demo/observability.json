@@ -1,0 +1,268 @@
+{
+ "window": "本机全部任务（runs/ 下所有观影包）",
+ "generated_at": "2026-10-20T02:22:57+07:00",
+ "samples": [
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 0.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1260,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 2.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1460,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 4.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1460,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 6.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1300,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 8.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1340,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 10.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1340,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 12.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1460,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 14.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1260,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 16.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1260,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 18.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1300,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 20.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1340,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 22.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1260,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 24.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1220,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 26.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1300,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 28.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1300,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 30.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1300,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 32.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1380,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 34.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1420,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 36.0,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1300,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  },
+  {
+   "task": "jilin_tonghua_rear_end_1022",
+   "t_start": 37.583,
+   "prompt_version": "v-sweep@1.0",
+   "fps": 10,
+   "latency_s": 0.05,
+   "input_tokens": 1260,
+   "output_tokens": 60,
+   "parse_failed": false,
+   "control_role": ""
+  }
+ ],
+ "by_prompt": [
+  {
+   "prompt_version": "v-sweep@1.0",
+   "n": 20,
+   "latency_n": 20,
+   "latency_min": 0.05,
+   "latency_p50": 0.05,
+   "latency_p95": 0.05,
+   "latency_max": 0.05,
+   "parse_failed": 0,
+   "calls_with_tokens": 20
+  }
+ ],
+ "by_channel": [
+  {
+   "channel": "fast",
+   "n": 20,
+   "latency_n": 20,
+   "latency_min": 0.05,
+   "latency_p50": 0.05,
+   "latency_p95": 0.05,
+   "latency_max": 0.05,
+   "parse_failed": 0,
+   "calls_with_tokens": 20
+  }
+ ],
+ "models_used": [
+  {
+   "model": "deepseek-v4.1-flash",
+   "runs": 1
+  },
+  {
+   "model": "qwen3.7-max",
+   "runs": 1
+  }
+ ],
+ "notes": [
+  "⚠️ 统计包含 1 个**桩运行**产物（jilin_tonghua_rear_end_1022）：调用次数与时延由桩客户端注入，不代表真实模型表现（真实运行的产物里没有该标记）。",
+  "通道归属按提示词版本推断：v-sweep / v-gap → 快通道，v-track → 慢通道；模型名来自 run_log.stats.models_used（逐窗记录里没有模型字段）。",
+  "统计口径：端到端单次调用耗时（latency_s），只计**未命中缓存**的窗口；缓存命中不产生调用，故不计入时延。",
+  "003 后端应给出权威的 channel / model 字段，届时本页不再依赖推断。"
+ ]
+}

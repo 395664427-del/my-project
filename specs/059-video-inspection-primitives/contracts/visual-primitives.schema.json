@@ -1,0 +1,161 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "panoptes://059/contracts/visual-primitives.schema.json",
+  "title": "VideoInspectionPrimitives059",
+  "description": "Spec 059 视频侦查原语契约：inspect_video_window 扩展参数、mark_moment 书签写入、measure_geometry_window 物理测距、segment_context 挂载卸载与 DarkroomArtifact 元数据。遵守 extra=forbid 向后兼容默认值、单视频白名单 <=15、租户隔离与诚实降级原则。",
+  "definitions": {
+    "InspectVideoWindowArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "enum": ["motion_map", "scan", "dense_frames", "zoom", "posture", ""]
+        },
+        "bookmark_id": {
+          "type": "string",
+          "description": "可选：回看既有书签（替代独立 revisit_moment 工具），自动继承原视频/区间/ROI 并注入 purpose=verify 过 M-3 门。"
+        },
+        "start_s": { "type": "number", "minimum": 0 },
+        "end_s": { "type": "number", "minimum": 0 },
+        "padding_s": { "type": "number", "minimum": 0, "maximum": 15, "default": 1.5 },
+        "question": { "type": "string" },
+        "max_frames": { "type": "integer", "minimum": 0, "maximum": 90 },
+        "fps": { "type": "number", "minimum": 0, "maximum": 60 },
+        "frame_step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30,
+          "default": 0,
+          "description": "0=按 fps/max_frames；>=1 表示按物理解码流每隔 N 帧取 1 帧（1=真逐帧，消费 056 TimeBase）。"
+        },
+        "order": {
+          "type": "string",
+          "enum": ["forward", "reverse"],
+          "default": "forward",
+          "description": "reverse 为正序解码后倒序送 VLM 溯因（烧录 [REV] 水印）；独立裁判 verify.py 消费规范正序帧。"
+        },
+        "enhance": {
+          "type": "string",
+          "enum": ["none", "physical", "neural"],
+          "default": "none",
+          "description": "physical=L_phys 物理优先暗房；neural=条件神经超分（受 PANOPTES_DARKROOM_MODE 与 GT 门控，降权为辅助证据）。"
+        },
+        "roi": { "type": ["object", "null"] },
+        "roi_keyframes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["t", "bbox"],
+            "additionalProperties": false,
+            "properties": {
+              "t": { "type": "number", "minimum": 0 },
+              "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 }
+            }
+          }
+        },
+        "anchor_t": { "type": ["number", "null"], "minimum": 0 },
+        "coordinate_space": { "type": "string" },
+        "target_handle": { "type": "string" },
+        "video_id": { "type": "string" },
+        "layout": { "type": "string", "enum": ["", "single", "frames", "contact_sheet"] },
+        "adaptive_dedup": { "type": "boolean", "default": false }
+      }
+    },
+    "VisualBookmark": {
+      "type": "object",
+      "required": ["bookmark_id", "source_id", "t_start", "t_end", "priority", "status", "note", "created_revision"],
+      "additionalProperties": false,
+      "properties": {
+        "bookmark_id": { "type": "string", "pattern": "^bm_[A-Za-z0-9_-]+$" },
+        "source_id": { "type": "string", "minLength": 1 },
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "roi": { "type": ["object", "null"] },
+        "target_handle": { "type": ["string", "null"] },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "reason_code": { "type": "string" },
+        "note": { "type": "string", "minLength": 1 },
+        "source_observation_id": { "type": ["string", "null"] },
+        "resolved_observation_ids": { "type": "array", "items": { "type": "string" } },
+        "created_revision": { "type": "integer", "minimum": 1 },
+        "resolved_revision": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "MarkMomentArgs": {
+      "type": "object",
+      "required": ["t_start", "t_end", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "note": { "type": "string", "minLength": 1 },
+        "video_id": { "type": "string" },
+        "roi": { "type": ["object", "null"] },
+        "target_handle": { "type": "string" },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"], "default": "high" },
+        "source_obs_id": { "type": "string" }
+      }
+    },
+    "MeasureGeometryWindowArgs": {
+      "type": "object",
+      "required": ["start_s", "end_s"],
+      "additionalProperties": false,
+      "properties": {
+        "start_s": { "type": "number", "minimum": 0 },
+        "end_s": { "type": "number", "minimum": 0 },
+        "track_pair": { "type": ["array", "null"], "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+        "entity_pair": { "type": ["array", "null"], "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+        "target_handle": { "type": "string" },
+        "metric": {
+          "type": "string",
+          "enum": ["ground_plane", "ttc", "velocity", "distance"],
+          "default": "ground_plane"
+        },
+        "reference_scale": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "type": "string" },
+            "px": { "type": "number", "exclusiveMinimum": 0 },
+            "meters": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": ["kind", "px", "meters"]
+        },
+        "video_id": { "type": "string" }
+      }
+    },
+    "SegmentContextArgs": {
+      "type": "object",
+      "required": ["action", "segment_id"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "type": "string", "enum": ["mount", "unmount"] },
+        "segment_id": { "type": "string", "minLength": 1 },
+        "video_id": { "type": "string" }
+      }
+    },
+    "DarkroomEvidenceMeta": {
+      "type": "object",
+      "required": ["enhanced", "method", "evidence_role", "raw_artifact_ref", "subpixel_parallax_px", "duration_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "enhanced": { "type": "boolean" },
+        "method": {
+          "type": "string",
+          "enum": ["l_phys_lucky_clahe", "l_phys_mfsr", "l_neural_vsr", "l_neural_sr"]
+        },
+        "evidence_role": {
+          "type": "string",
+          "enum": ["physical_visual_aid", "neural_visual_aid"]
+        },
+        "raw_artifact_ref": { "type": "string", "minLength": 1 },
+        "subpixel_parallax_px": { "type": "number", "minimum": 0 },
+        "duration_ms": { "type": "number", "minimum": 0 },
+        "degradation_summary": { "type": "object" },
+        "short_circuit_reason": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

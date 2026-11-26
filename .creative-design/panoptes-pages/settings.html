@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1440" data-canvas-height="914" style="width:1440px;height:914px;margin:0;padding:0;box-sizing:border-box;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panoptes · 设置</title>
+</head>
+<body style="width:1440px;height:914px;margin:0;padding:0;box-sizing:border-box;background:#F3F5F9;color:#1D2433;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:'tnum','cv11';text-rendering:optimizeLegibility;">
+<main id="canvas-root" style="position:relative;width:1440px;height:914px;box-sizing:border-box;background:linear-gradient(180deg,#FBFCFE 0%,#F2F4F9 100%);">
+
+  <!-- 顶栏 -->
+  <header style="position:relative;z-index:20;height:62px;background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-bottom:1px solid rgba(16,24,40,.06);display:flex;align-items:center;padding:0 30px;gap:16px;">
+    <img src="https://aka.doubaocdn.com/s/9GwSPz1KuU" alt="九问百目 Panoptes" style="height:30px;object-fit:contain;">
+    <div style="width:1px;height:22px;background:rgba(16,24,40,.1);"></div>
+    <div style="display:flex;flex-direction:column;line-height:1.2;">
+      <div style="font-size:13.5px;font-weight:600;color:#1D2433;" data-i18n="pageTitle">设置</div>
+      <div style="font-size:11.5px;color:#98A2B3;margin-top:2px;" data-i18n="pageSub">语言、动效、账号与显示偏好 · 即时保存到账户</div>
+    </div>
+    <div style="flex:1;"></div>
+    <button onclick="toggleLang()" style="height:34px;padding:0 14px;border-radius:9px;border:1px solid rgba(10,89,247,.18);background:#FFFFFF;color:#0A59F7;font-size:13px;font-weight:500;cursor:pointer;">中文 / EN</button>
+    <div style="width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#0A59F7,#7326FF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;box-shadow:0 6px 14px rgba(10,89,247,.28);">J</div>
+  </header>
+
+  <div style="display:flex;gap:22px;padding:22px 30px 0;box-sizing:border-box;align-items:flex-start;">
+
+    <!-- 左分组 -->
+    <aside style="width:232px;flex-shrink:0;display:flex;flex-direction:column;gap:3px;">
+      <div style="padding:11px 13px;border-radius:10px;background:rgba(10,89,247,.09);color:#0A59F7;font-size:13.5px;font-weight:600;cursor:pointer;" data-i18n="gLang">语言与本地化</div>
+      <div style="padding:11px 13px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;" data-i18n="gDisp">显示与动效</div>
+      <div style="padding:11px 13px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;" data-i18n="gAcct">账号与租户</div>
+      <div style="padding:11px 13px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;" data-i18n="gData">数据源模式</div>
+      <div style="padding:11px 13px;border-radius:10px;color:#475467;font-size:13.5px;cursor:pointer;" data-i18n="gNotif">通知偏好</div>
+    </aside>
+
+    <!-- 右内容 -->
+    <section style="flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;">
+
+      <!-- 语言 -->
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:20px 22px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05);">
+        <div style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="sLang">默认语言</div>
+        <div style="font-size:12.5px;color:#98A2B3;margin-top:3px;" data-i18n="sLangSub">界面语言按 当前用户设置 → 租户默认 → 浏览器语言 顺序取用</div>
+        <div style="display:flex;gap:12px;margin-top:14px;">
+          <div style="flex:1;border:1.5px solid #0A59F7;border-radius:13px;padding:14px 16px;display:flex;align-items:center;gap:12px;background:rgba(10,89,247,.04);cursor:pointer;">
+            <span style="width:18px;height:18px;border-radius:50%;border:5px solid #0A59F7;flex-shrink:0;"></span>
+            <div><div style="font-size:14px;font-weight:600;color:#1D2433;">中文（简体）</div><div style="font-size:11.5px;color:#98A2B3;">Simplified Chinese</div></div>
+          </div>
+          <div style="flex:1;border:1.5px solid rgba(16,24,40,.1);border-radius:13px;padding:14px 16px;display:flex;align-items:center;gap:12px;cursor:pointer;">
+            <span style="width:18px;height:18px;border-radius:50%;border:2px solid #C4CBD8;flex-shrink:0;"></span>
+            <div><div style="font-size:14px;font-weight:600;color:#1D2433;">English</div><div style="font-size:11.5px;color:#98A2B3;">English (US)</div></div>
+          </div>
+        </div>
+        <div style="margin-top:12px;font-size:12px;color:#667085;line-height:1.6;" data-i18n="langMiss">某界面文案缺译时显式标注「未提供该语言版本」，不静默回退到另一种语言。</div>
+      </div>
+
+      <!-- 显示与动效 -->
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:20px 22px;box-shadow:0 1px 2px rgba(16,24,40,.04);">
+        <div style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="sDisp">显示与动效</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid rgba(16,24,40,.05);">
+          <div><div style="font-size:14px;font-weight:600;color:#1D2433;" data-i18n="motion">界面动效</div><div style="font-size:12px;color:#98A2B3;margin-top:3px;" data-i18n="motionSub">卡片浮起、切换过渡等微动效；关闭后保持静态</div></div>
+          <div style="width:46px;height:26px;border-radius:13px;background:#0A59F7;position:relative;cursor:pointer;"><span style="position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);"></span></div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0;">
+          <div><div style="font-size:14px;font-weight:600;color:#1D2433;" data-i18n="theme">界面主题</div><div style="font-size:12px;color:#98A2B3;margin-top:3px;" data-i18n="themeSub">当前为浅色；暗色主题版本规划中，暂不提供</div></div>
+          <span style="height:26px;padding:0 11px;border-radius:8px;background:#F4F6FA;color:#98A2B3;font-size:12px;display:inline-flex;align-items:center;" data-i18n="lightOnly">浅色</span>
+        </div>
+      </div>
+
+      <!-- 账号 -->
+      <div style="background:#FFFFFF;border:1px solid rgba(16,24,40,.06);border-radius:18px;padding:20px 22px;box-shadow:0 1px 2px rgba(16,24,40,.04);">
+        <div style="font-size:15px;font-weight:700;color:#0E1420;" data-i18n="sAcct">账号与租户</div>
+        <div style="display:flex;gap:16px;align-items:center;margin-top:14px;">
+          <div style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#0A59F7,#7326FF);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;box-shadow:0 8px 18px rgba(10,89,247,.28);">J</div>
+          <div>
+            <div style="font-size:15px;font-weight:700;color:#0E1420;">James Wang</div>
+            <div style="font-size:12.5px;color:#667085;margin-top:2px;">james@surge.id · <span data-i18n="role">分析员</span></div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px;font-size:13px;">
+          <div><div style="font-size:11.5px;color:#98A2B3;" data-i18n="tenant">租户 / 组织</div><div style="color:#1D2433;font-weight:600;margin-top:3px;">PT SURGE · 九问百目</div></div>
+          <div><div style="font-size:11.5px;color:#98A2B3;" data-i18n="plan">配额档位</div><div style="color:#1D2433;font-weight:600;margin-top:3px;" data-i18n="planV">专业版 · 月度</div></div>
+        </div>
+        <div style="margin-top:18px;display:flex;gap:9px;">
+          <button style="height:38px;padding:0 16px;border-radius:10px;border:1px solid rgba(16,24,40,.12);background:#fff;color:#475467;font-size:13px;font-weight:500;cursor:pointer;" data-i18n="edit">编辑资料</button>
+          <button style="height:38px;padding:0 16px;border-radius:10px;border:1px solid rgba(255,110,118,.3);background:#fff;color:#D6454F;font-size:13px;font-weight:600;cursor:pointer;" data-i18n="logout">退出登录</button>
+        </div>
+      </div>
+
+      <!-- 数据源模式 -->
+      <div style="background:#FFFBF2;border:1px solid rgba(255,153,0,.2);border-radius:18px;padding:18px 22px;">
+        <div style="font-size:14px;font-weight:700;color:#8A5A00;" data-i18n="sData">当前数据源模式</div>
+        <p style="font-size:12.5px;color:#8A6A30;line-height:1.7;margin:8px 0 0;" data-i18n="dataNote">api = 已连接平台后端，数据来自你的租户；dev = 只读预览数据面；demo = 静态样例。模式由部署环境决定，普通成员不可切换。</p>
+      </div>
+
+    </section>
+  </div>
+
+  <div data-canvas-bottom-safe-area="60" style="height:60px;"></div>
+</main>
+
+<script>
+const I18N = {
+  zh: {pageTitle:"设置",pageSub:"语言、动效、账号与显示偏好 · 即时保存到账户",gLang:"语言与本地化",gDisp:"显示与动效",gAcct:"账号与租户",gData:"数据源模式",gNotif:"通知偏好",sLang:"默认语言",sLangSub:"界面语言按 当前用户设置 → 租户默认 → 浏览器语言 顺序取用",langMiss:"某界面文案缺译时显式标注「未提供该语言版本」，不静默回退到另一种语言。",sDisp:"显示与动效",motion:"界面动效",motionSub:"卡片浮起、切换过渡等微动效；关闭后保持静态",theme:"界面主题",themeSub:"当前为浅色；暗色主题版本规划中，暂不提供",lightOnly:"浅色",sAcct:"账号与租户",role:"分析员",tenant:"租户 / 组织",plan:"配额档位",planV:"专业版 · 月度",edit:"编辑资料",logout:"退出登录",sData:"当前数据源模式",dataNote:"api = 已连接平台后端，数据来自你的租户；dev = 只读预览数据面；demo = 静态样例。模式由部署环境决定，普通成员不可切换。"},
+  en: {pageTitle:"Settings",pageSub:"Language, motion, account & display · saved to your account",gLang:"Language & locale",gDisp:"Display & motion",gAcct:"Account & tenant",gData:"Data source",gNotif:"Notifications",sLang:"Default language",sLangSub:"Fallback order: personal setting → tenant default → browser language",langMiss:"Missing strings are labeled explicitly; the UI never silently falls back to another language.",sDisp:"Display & motion",motion:"Motion",motionSub:"Subtle card lift and transitions; off keeps everything static",theme:"Theme",themeSub:"Light only; a dark theme is planned and not available yet",lightOnly:"Light",sAcct:"Account & tenant",role:"Analyst",tenant:"Tenant / org",plan:"Plan tier",planV:"Pro · monthly",edit:"Edit profile",logout:"Sign out",sData:"Current data source",dataNote:"api = connected backend, data from your tenant; dev = read-only preview; demo = static sample. Mode is set by the deployment; members cannot switch it."}
+};
+function setLang(l){document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.getAttribute('data-i18n');if(I18N[l][k]!==undefined)el.textContent=I18N[l][k];});}
+function toggleLang(){setLang(document.documentElement.lang==='en'?'zh':'en');}
+</script>
+</body>
+</html>

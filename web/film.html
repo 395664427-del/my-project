@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>电影叙事索引 · Video Arts</title>
+<link rel="stylesheet" href="app/tokens.css">
+<link rel="stylesheet" href="app/harmony.css">
+<link rel="stylesheet" href="app/translate.css?v=20261120b">
+<style>
+body{margin:0;background:var(--h-bg,#F1F3F5);color:var(--ink,#1D2433);
+font:13px/1.6 -apple-system,'PingFang SC','Segoe UI',sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:22px 24px 60px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--ink-3,#667085);font-size:12px;margin-bottom:12px}
+.banner{background:#FDF1E6;color:#A85517;border:1px solid #F5D5BC;border-radius:12px;padding:10px 14px;margin:12px 0;font-size:12.5px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
+.kpi{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.kpi b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--ink-3,#667085);font-size:11.5px}
+.acts{display:flex;gap:2px;margin:12px 0 16px}
+.act{background:#fff;border:1px solid rgba(16,24,40,.08);border-radius:8px;padding:6px 8px;
+font-size:11px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.act.on{background:#E9F0FE;border-color:#0A59F7;color:#0A59F7}
+table{border-collapse:collapse;width:100%;background:#fff;border-radius:12px;overflow:hidden;
+box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px rgba(16,24,40,.05)}
+th,td{padding:7px 10px;border-bottom:1px solid rgba(16,24,40,.08);text-align:left;vertical-align:top}
+th{background:#EEF1F6;font-size:12px;position:sticky;top:0}
+.m{font-family:ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;font-size:11.5px}
+.inf{background:#E9F0FE;color:#0A59F7;font-size:10px;padding:1px 5px;border-radius:999px;margin-left:4px}
+.st{font-size:11.5px;color:#2E7D32}
+button.more{width:100%;margin-top:10px;padding:9px;border-radius:10px;border:1px solid rgba(16,24,40,.12);background:#fff;cursor:pointer}
+.foot{margin-top:14px;color:var(--ink-3,#667085);font-size:11.5px}
+</style></head><body><div class="wrap">
+<h1>电影叙事索引</h1>
+<div class="sub" id="sub">加载中…</div>
+<div class="banner">数据来自真实索引产物（导出快照），不是演示数据。**无对白转写、无字幕轨；无人工标注 GT，本页不含任何准确率结论。**</div>
+<div class="kpis" id="kpis"></div>
+<div class="acts" id="acts"></div>
+<table><thead><tr><th>幕</th><th>开始</th><th>时长</th><th>地点（推断）</th><th>在场角色</th><th>在做什么</th><th>卡片</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<button class="more" id="more" style="display:none">加载更多</button>
+<div class="foot" id="foot"></div>
+</div>
+<script>
+const PAGE=50;let D=null,shown=PAGE,actFilter='';
+const fmt=s=>{const t=Math.round(s);return`${Math.floor(t/3600)}:${String(Math.floor(t%3600/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`};
+const CARD={ok:'已出卡',parse_failed:'解析失败',unreviewed:'未出卡',low_evidence:'证据不足',degraded_skipped:'降级跳过'};
+function pick(){const a=location.hash.replace('#','')||'qczg';return a.includes('xcw')?'film-data/film-xcw.json':'film-data/film-qczg.json';}
+function rows(){const cs=D.characters||[];const name={};cs.forEach(c=>name[c.character_id]=c.label_zh);
+ const actOf={};D.acts.forEach(a=>(a.scene_ids||[]).forEach(s=>actOf[s]=a.act_id));
+ let list=D.scenes.slice();
+ if(actFilter)list=list.filter(s=>actOf[s.scene_id]===actFilter);
+ return{list,actOf,name};}
+function render(){if(!D)return;const{list,actOf,name}=rows();
+ document.getElementById('rows').innerHTML=list.slice(0,shown).map(s=>{
+  const ch=(s.characters||[]).map(id=>name[id]).filter(Boolean).join('、')||'—';
+  const st=CARD[s.card_status]||s.card_status;
+  return `<tr><td class="m">${(actOf[s.scene_id]||'').slice(-4)||'—'}</td><td class="m">${fmt(s.t_start)}</td>
+  <td class="m">${Math.round(s.t_end-s.t_start)}s</td><td>${s.place_zh||'—'}${s.place_inferred?'<span class="inf">推断</span>':''}</td>
+  <td>${ch}</td><td>${(s.action_zh||'—')}</td><td class="st">${st}</td></tr>`;}).join('');
+ document.getElementById('more').style.display=list.length>shown?'block':'none';
+ document.getElementById('more').textContent=`加载更多（已显示 ${Math.min(shown,list.length)} / ${list.length}）`;}
+function boot(d){D=d;const cov=d.coverage||{},tok=(d.cost||{}).token||{};
+ document.getElementById('sub').textContent=`${d.video_id} · 指纹 ${d.fingerprint||''} · 数据契约 ${d.schema||''}`;
+ document.getElementById('kpis').innerHTML=
+  [['镜头',cov.shots_total],['场景',cov.scenes_total],['角色簇',(d.characters||[]).length],['幕',(d.acts||[]).length],
+   ['卡片 ok',cov.cards_ok||0],['token 实测',(tok.measured_in||0).toLocaleString()+'+'+(tok.measured_out||0).toLocaleString()]]
+  .map(([k,v])=>`<div class="kpi"><b>${v??'?'}</b><span>${k}</span></div>`).join('');
+ document.getElementById('acts').innerHTML=(d.acts||[]).map((a,i)=>
+  `<div class="act" data-id="${a.act_id}" style="flex:${Math.max(1,a.t_end-a.t_start)}"><b>第${i+1}幕</b><br>${fmt(a.t_start)}–${fmt(a.t_end)}<br>${(a.scene_ids||[]).length} 场景</div>`).join('');
+ document.querySelectorAll('.act').forEach(el=>el.onclick=()=>{const id=el.dataset.id;
+   actFilter=actFilter===id?'':id;document.querySelectorAll('.act').forEach(x=>x.classList.toggle('on',x.dataset.id===actFilter));
+   shown=PAGE;render();});
+ document.getElementById('foot').textContent='来源：film 索引导出（scripts/film_workbench_payload.py）· 关系仅三类边、不做身份认定 · 角色为外观聚类';
+ render();}
+document.getElementById('more').onclick=()=>{shown+=PAGE;render();};
+fetch(pick()).then(r=>r.ok?r.json():null).then(d=>{if(!d){document.getElementById('sub').textContent='数据未加载';return;}boot(d);})
+ .catch(()=>{document.getElementById('sub').textContent='数据加载失败（需经 HTTP 打开，file:// 会被 CORS 拦）';});
+</script></body></html>

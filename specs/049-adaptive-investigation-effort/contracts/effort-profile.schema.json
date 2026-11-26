@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/049-effort-profile.schema.json",
+  "title": "Panoptes 049 Adaptive Investigation Effort & Smart Sampling Contracts",
+  "type": "object",
+  "definitions": {
+    "EffortLevel": {
+      "type": "string",
+      "enum": ["medium", "high", "max"],
+      "default": "high"
+    },
+    "EvidenceDensityTier": {
+      "type": "string",
+      "enum": ["l1_coarse", "l2_dense", "l3_zoom", "l4_measure"]
+    },
+    "EffortProfile": {
+      "type": "object",
+      "required": [
+        "effort",
+        "source",
+        "duration_s",
+        "duration_bucket",
+        "max_model_calls",
+        "max_iterations",
+        "max_wall_s",
+        "max_parallel_windows",
+        "l0_target_fps",
+        "l0_min_points",
+        "l0_max_points",
+        "l0_top_k",
+        "l1_contact_sheet_enabled",
+        "l1_max_sheets_per_call",
+        "l2_max_window_s",
+        "l2_max_frames_per_call",
+        "detect_target_fps",
+        "detect_max_frames",
+        "context_token_budget",
+        "keep_recent_tool_messages",
+        "short_clip_min_coverage_ratio",
+        "long_clip_min_peak_ratio",
+        "max_steering_interceptions",
+        "require_zoom_on_ambiguity",
+        "require_independent_review",
+        "allow_subagent_sharding"
+      ],
+      "properties": {
+        "effort": { "$ref": "#/definitions/EffortLevel" },
+        "source": { "type": "string" },
+        "duration_s": { "type": "number", "minimum": 0 },
+        "duration_bucket": { "type": "string", "enum": ["short", "medium", "long", "long_30m"] },
+        "max_model_calls": { "type": "integer", "minimum": 4 },
+        "max_iterations": { "type": "integer", "minimum": 4 },
+        "max_wall_s": { "type": "number", "minimum": 30 },
+        "max_parallel_windows": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "l0_target_fps": { "type": "number", "minimum": 0.1, "maximum": 4.0 },
+        "l0_min_points": { "type": "integer", "minimum": 24 },
+        "l0_max_points": { "type": "integer", "minimum": 60 },
+        "l0_top_k": { "type": "integer", "minimum": 2 },
+        "l1_contact_sheet_enabled": { "type": "boolean" },
+        "l1_max_sheets_per_call": { "type": "integer", "minimum": 4, "maximum": 24 },
+        "l2_max_window_s": { "type": "number", "minimum": 12.0, "maximum": 60.0 },
+        "l2_max_frames_per_call": { "type": "integer", "minimum": 12, "maximum": 45 },
+        "detect_target_fps": { "type": "number", "minimum": 0.5, "maximum": 4.0 },
+        "detect_max_frames": { "type": "integer", "minimum": 8, "maximum": 60 },
+        "context_token_budget": { "type": "integer", "minimum": 8000 },
+        "keep_recent_tool_messages": { "type": "integer", "minimum": 2, "maximum": 12 },
+        "short_clip_min_coverage_ratio": { "type": "number", "minimum": 0.3, "maximum": 1.0 },
+        "long_clip_min_peak_ratio": { "type": "number", "minimum": 0.25, "maximum": 1.0 },
+        "max_steering_interceptions": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "require_zoom_on_ambiguity": { "type": "boolean" },
+        "require_independent_review": { "type": "boolean" },
+        "allow_subagent_sharding": { "type": "boolean" },
+        "max_parallel_children": { "type": "integer", "minimum": 1, "maximum": 8 }
+      },
+      "additionalProperties": false
+    },
+    "L0CandidateWindow": {
+      "type": "object",
+      "required": ["t_start", "t_end", "peak_t", "peak_score", "hot_grid_cells"],
+      "properties": {
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 },
+        "peak_t": { "type": "number", "minimum": 0 },
+        "peak_score": { "type": "number", "minimum": 0 },
+        "hot_grid_cells": { "type": "array", "items": { "type": "string" } },
+        "hotspot_roi": {
+          "type": ["object", "null"],
+          "properties": {
+            "bbox": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+            "coordinate_space": { "type": "string", "enum": ["normalized_xyxy"] }
+          }
+        }
+      }
+    }
+  }
+}

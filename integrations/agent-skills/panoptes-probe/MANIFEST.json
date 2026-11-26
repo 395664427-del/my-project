@@ -1,0 +1,24 @@
+{
+  "schema": "probe-skill/1",
+  "name": "panoptes-probe",
+  "version": "1.0.0",
+  "files": {
+    "SKILL.md": "238cd207343d3e6491e1cd577e7a0554f90a5053204f2d650ac88792ae07f782",
+    "references/CLOUD.md": "a5617a0bdcab7b3edbd003739f01334dbe8b2dc407bbc3965711978307fbb5b1",
+    "references/RUNBOOK.md": "9461c0c4e15097f0a59ee099ede0fb4d9db150ba7f5f267f410eb3969af8c51e",
+    "scripts/probe.py": "c62c753ed2ad1c90a8e47e9c35c3cfc35b4edaf7e52153781affa1f0c260ec14",
+    "scripts/probe_suite/__init__.py": "76ab95f3f22216b349969a8b5a862ad0d3ccba3ef00a85690879be9325054f91",
+    "scripts/probe_suite/analyze.py": "56623d12de2e9a7303bcbaf0434ae2cd21a215981c709042351f2786f8c1f275",
+    "scripts/probe_suite/client.py": "40b108cea088377c62f920b1d91dc4807bbce4d91ee9b82c8492ee2c2f3f5933",
+    "scripts/probe_suite/compare.py": "f8c0d71f122ac35655a77d5796f5585290a4a1966405484b52e9b08861ed1d64",
+    "scripts/probe_suite/report.py": "f1ca6c5cc964a75785612a6f001ae2941e32ce7b5982c1f50e9a1c521b8567f9",
+    "scripts/probe_suite/runner.py": "116517297e8e38acef11e20fbe5b79d60c43b0f37a6c015238a4f9c9f84450de",
+    "scripts/probe_suite/selftest.py": "cb2ac423945177f17eb4532ce43130de2e00fe9f7315912b9a4cefcfb06fb658",
+    "scripts/probe_suite/service.py": "816e1ee499dbe163bb63762dd882b253e35ca8ad6117efc6a9c08e2301c794ef",
+    "scripts/probe_suite/store.py": "85b27200a59d3658985596aba90e5a1077bdd9c9bc08a4e64a920bcf7a151df6",
+    "scripts/probe_suite/suite.py": "751cdc0ce2a02184f5f415b682d472636553ae7681a58f388bd9e10652df4483",
+    "scripts/probe_suite/suites/example-6x2/prompts/en_red_shirt.txt": "4d417399ad7e68f0c24b2fcefdfe1a5c9df2f16c10bf07004d81a5d78d5e8c1f",
+    "scripts/probe_suite/suites/example-6x2/prompts/zh_red_shirt.txt": "940a1ffdf1538aca71410b3b7ab929f1a58bfa45d5a19bbbbf72c40804462d11",
+    "scripts/probe_suite/suites/example-6x2/suite.json": "89402b380b290bda2f7127e91f731948b2e9899a170d220858c6d9965243fac1"
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/044/quality-outcome.schema.json",
+  "title": "QualityOutcome",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "quality_id", "pair_id", "protocol_mode", "our_scorecard", "external_scorecard", "dimensions", "comparison", "difference_kind", "adjudication_refs", "independent_quality_claim", "limitations"],
+  "properties": {
+    "schema_version": {"const": "044-quality-outcome@1"},
+    "quality_id": {"type": "string", "minLength": 1},
+    "pair_id": {"type": "string", "minLength": 1},
+    "protocol_mode": {"enum": ["fresh_independent", "non_independent_regression"]},
+    "our_scorecard": {"$ref": "#/$defs/Scorecard"},
+    "external_scorecard": {"$ref": "#/$defs/Scorecard"},
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["semantic", "time", "measurement", "evidence", "cost"],
+      "properties": {
+        "semantic": {"$ref": "#/$defs/Dimension"},
+        "time": {"$ref": "#/$defs/Dimension"},
+        "measurement": {"$ref": "#/$defs/Dimension"},
+        "evidence": {"$ref": "#/$defs/Dimension"},
+        "cost": {"$ref": "#/$defs/Dimension"}
+      }
+    },
+    "comparison": {"enum": ["our_win", "external_win", "tie", "both_correct", "both_wrong", "undecidable"]},
+    "difference_kind": {"enum": ["both_correct", "both_wrong", "semantic_advantage", "evidence_advantage", "measurement_disagreement", "coverage_disagreement", "compliance_disagreement", "run_failure", "undecidable"]},
+    "adjudication_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "independent_quality_claim": {"type": "boolean"},
+    "limitations": {"type": "array", "items": {"$ref": "#/$defs/LocalizedReason"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"protocol_mode": {"const": "non_independent_regression"}}},
+      "then": {"properties": {"independent_quality_claim": {"const": false}}}
+    },
+    {
+      "if": {"properties": {"independent_quality_claim": {"const": true}}},
+      "then": {"properties": {"protocol_mode": {"const": "fresh_independent"}, "adjudication_refs": {"minItems": 1}}}
+    }
+  ],
+  "$defs": {
+    "LocalizedReason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason_code", "detail_zh", "detail_en"],
+      "properties": {
+        "reason_code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "detail_zh": {"type": "string", "minLength": 1},
+        "detail_en": {"type": "string", "minLength": 1}
+      }
+    },
+    "Scorecard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["classification", "strict_success", "false_confidence", "denominator_included", "rules_version", "violations"],
+      "properties": {
+        "classification": {"enum": ["complete_correct", "partial_correct", "appropriate_abstain", "false_abstain", "incorrect_answer", "false_confidence", "evidence_valid_reasoning_invalid", "answer_correct_evidence_invalid", "failed"]},
+        "strict_success": {"type": "boolean"},
+        "false_confidence": {"type": "boolean"},
+        "denominator_included": {"const": true},
+        "rules_version": {"const": "043-investigation-score@1"},
+        "violations": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "Dimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["our", "external", "status"],
+      "properties": {
+        "our": {"type": ["number", "boolean", "null"]},
+        "external": {"type": ["number", "boolean", "null"]},
+        "status": {"enum": ["comparable", "unknown", "not_comparable"]}
+      }
+    }
+  }
+}

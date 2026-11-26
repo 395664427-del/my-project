@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/047/learning-and-recompute.schema.json",
+  "title": "CausalRecomputeAndSkillEvolution",
+  "type": "object",
+  "required": ["operation_kind"],
+  "properties": {
+    "operation_kind": {
+      "type": "string",
+      "enum": ["causal_invalidation", "learning_candidate", "scene_skill_binding"]
+    },
+    "causal_invalidation": {
+      "type": "object",
+      "required": ["invalidation_id", "target_kind", "target_id", "recompute_mode", "reason_text", "media_redecoded", "detector_rerun"],
+      "additionalProperties": false,
+      "properties": {
+        "invalidation_id": { "type": "string", "minLength": 1 },
+        "target_kind": { "type": "string", "enum": ["claim", "observation", "wave", "zone_rule", "metric_policy"] },
+        "target_id": { "type": "string", "minLength": 1 },
+        "recompute_mode": { "type": "string", "enum": ["rule_only_from_l1", "partial_window_recheck", "full_rebuild"] },
+        "reason_text": { "type": "string", "minLength": 1 },
+        "media_redecoded": { "type": "boolean" },
+        "detector_rerun": { "type": "boolean" },
+        "prior_revision": { "type": "integer", "minimum": 0 },
+        "new_revision": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "learning_candidate": {
+      "type": "object",
+      "required": ["candidate_id", "kind", "status", "scope", "provenance", "advisory_payload"],
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["negative_memory", "conflict", "criterion_suggestion", "skill_card_draft"] },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "active", "rejected", "withdrawn", "stale", "disabled"] },
+        "scope": { "type": "object", "minProperties": 1 },
+        "provenance": {
+          "type": "object",
+          "required": ["run_id", "investigation_id", "evidence_ids", "version"],
+          "properties": {
+            "run_id": { "type": "string", "minLength": 1 },
+            "investigation_id": { "type": "string", "minLength": 1 },
+            "evidence_ids": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+            "version": { "type": "string", "minLength": 1 }
+          }
+        },
+        "advisory_payload": { "type": "object" }
+      }
+    }
+  }
+}

@@ -1,0 +1,1963 @@
+{
+  "schema_version": "session-architecture-baseline@1",
+  "feature": "043-unified-investigation-session",
+  "tasks": [
+    "T002",
+    "T008"
+  ],
+  "captured_at": "2026-11-17T01:18:03+00:00",
+  "git": {
+    "commit": "bf3a179124c345a3c0ce52a37511c83660f4076e",
+    "dirty": true,
+    "basis": "working tree, not HEAD blobs"
+  },
+  "policy": {
+    "default_mode": "legacy-no-growth+reviewed-fingerprints",
+    "session_only_mode": "session-only-zero",
+    "default_requires": [
+      "no new finding identity and no per-rule count growth",
+      "no unreviewed docstring-stripped AST symbol fingerprint change"
+    ],
+    "session_only_requires": "zero findings for every forbidden rule",
+    "baseline_mutation": "forbidden by the checker; any reviewed change requires an explicit JSON edit and review evidence",
+    "raw_source_sha256": "forensic capture only, deliberately not compared by --check so docstring-only edits do not fail",
+    "legacy_findings_are_not_approval": true,
+    "current_session_only_expected": "FAIL until migration/cutover removes all registered legacy findings"
+  },
+  "fingerprint_algorithm": "python-ast-docstrings-stripped-sha256-full-symbol-v1",
+  "source_scope": [
+    "src/panoptes/agent/core.py",
+    "src/panoptes/agent/agent_runtime.py",
+    "src/panoptes/agent/scene_guard.py",
+    "src/panoptes/agent/planning.py",
+    "src/panoptes/agent/plan_tools.py",
+    "src/panoptes/agent/loop/dispatch.py",
+    "src/panoptes/agent/loop/service.py",
+    "src/panoptes/agent/loop/planner.py",
+    "src/panoptes/agent/loop/runtime.py",
+    "src/panoptes/agent/loop/state.py",
+    "src/panoptes/agent/loop/store.py",
+    "src/panoptes/agent/loop/cost.py",
+    "src/panoptes/agent/harness/runtime.py",
+    "src/panoptes/agent/harness/runlog.py",
+    "src/panoptes/agent/harness/budget.py",
+    "src/panoptes/agent/run_record.py",
+    "src/panoptes/agent/run_events.py",
+    "src/panoptes/agent/reasoning/controller.py",
+    "src/panoptes/agent/reasoning/budget.py",
+    "src/panoptes/agent/reasoning/costs.py",
+    "src/panoptes/agent/reasoning/link.py",
+    "src/panoptes/models/budget.py",
+    "src/panoptes/agent/jobs/runner.py",
+    "src/panoptes/platform/agent_api.py"
+  ],
+  "discovery_roots": [
+    "src/panoptes/agent/session",
+    "src/panoptes/agent/loop",
+    "src/panoptes/agent/reasoning",
+    "src/panoptes/agent/harness",
+    "src/panoptes/evidence"
+  ],
+  "discovery_files": [
+    "src/panoptes/agent/core.py",
+    "src/panoptes/agent/agent_runtime.py",
+    "src/panoptes/agent/scene_guard.py",
+    "src/panoptes/agent/planning.py",
+    "src/panoptes/agent/plan_tools.py",
+    "src/panoptes/agent/run_record.py",
+    "src/panoptes/agent/run_events.py",
+    "src/panoptes/agent/jobs/runner.py",
+    "src/panoptes/models/budget.py",
+    "src/panoptes/platform/agent_api.py"
+  ],
+  "fingerprint_symbols": {
+    "src/panoptes/agent/core.py": [
+      "handle_turn",
+      "_deep_reasoning",
+      "_finish_run",
+      "_run_multi_video_loop",
+      "_observe_reply_route",
+      "_a2_answer_from_react",
+      "_vision_observations",
+      "_reuse_evidence_unit",
+      "_remember_evidence_unit"
+    ],
+    "src/panoptes/agent/agent_runtime.py": [
+      "PanoptesAgentRuntime.run",
+      "_evidence_plan_hint",
+      "_plan_block",
+      "_system_prompt",
+      "_make_tools",
+      "_note_tool_coverage",
+      "answer_with_fallback"
+    ],
+    "src/panoptes/agent/scene_guard.py": [
+      "generic_fallback",
+      "probe",
+      "fit",
+      "_save"
+    ],
+    "src/panoptes/agent/planning.py": [
+      "plan_for",
+      "_recipe_for",
+      "_generic_steps",
+      "persist_plan",
+      "issue_confirmation",
+      "confirm_plan",
+      "replan",
+      "save_replan"
+    ],
+    "src/panoptes/agent/plan_tools.py": [
+      "heuristic_plan",
+      "parse_plan",
+      "build_prompt",
+      "_SYSTEM"
+    ],
+    "src/panoptes/agent/loop/dispatch.py": [
+      "dispatch",
+      "_tool",
+      "_observe_ops",
+      "_selector_ops",
+      "RunPlan.shape",
+      "RunPlan.ops",
+      "_SHAPE_COST",
+      "_SELECTOR_OPS",
+      "OPS",
+      "SPEND_OPS"
+    ],
+    "src/panoptes/agent/loop/service.py": [
+      "run_once",
+      "build_planner",
+      "_drive",
+      "_should_stop",
+      "_finish",
+      "_drain_usage",
+      "_record_synthesis",
+      "_catalog_fallback_plan",
+      "_synthesize"
+    ],
+    "src/panoptes/agent/loop/planner.py": [
+      "Planner",
+      "Planner.make_plan",
+      "Planner.next_action",
+      "Planner.revise",
+      "Planner._record"
+    ],
+    "src/panoptes/agent/loop/runtime.py": [
+      "should_use_agent_loop",
+      "note_coverage",
+      "memory_state",
+      "EvidenceBudget",
+      "for_video"
+    ],
+    "src/panoptes/agent/loop/state.py": [
+      "InvestigationState.record_cost",
+      "InvestigationState.add_observation",
+      "InvestigationState.add_step",
+      "InvestigationState.evolve",
+      "InvestigationState.transition",
+      "InvestigationState.start"
+    ],
+    "src/panoptes/agent/loop/store.py": [
+      "save",
+      "load",
+      "load_latest",
+      "steps"
+    ],
+    "src/panoptes/agent/loop/cost.py": [
+      "new_entry",
+      "entry_from_llm",
+      "totals",
+      "by_capability"
+    ],
+    "src/panoptes/agent/harness/runtime.py": [
+      "HarnessRuntime._build_agent",
+      "HarnessRuntime.run"
+    ],
+    "src/panoptes/agent/harness/runlog.py": [
+      "DbRunLog",
+      "JsonlRunLog",
+      "DbRunLog.start",
+      "DbRunLog.step",
+      "DbRunLog.finish",
+      "JsonlRunLog._write",
+      "JsonlRunLog.start",
+      "JsonlRunLog.step",
+      "JsonlRunLog.finish",
+      "read_agent_run"
+    ],
+    "src/panoptes/agent/harness/budget.py": [
+      "HarnessBudget.observe_model",
+      "HarnessBudget.before_tool",
+      "HarnessBudget.begin_iteration",
+      "HarnessBudget.snapshot"
+    ],
+    "src/panoptes/agent/run_record.py": [
+      "build_record",
+      "write",
+      "patch",
+      "sync_task_status"
+    ],
+    "src/panoptes/agent/run_events.py": [
+      "append",
+      "list_events",
+      "_safe_payload",
+      "EVENT_TYPES"
+    ],
+    "src/panoptes/agent/reasoning/controller.py": [
+      "ReasoningController.run",
+      "ReasoningController._event",
+      "ReasoningController._call_plan_tools",
+      "ReasoningController._write_claim",
+      "ReasoningController._write_memory",
+      "ReasoningController._persist_observations",
+      "run_reasoning"
+    ],
+    "src/panoptes/agent/reasoning/budget.py": [
+      "ReasoningBudget",
+      "BudgetLedger.record_observe",
+      "BudgetLedger.record_round",
+      "BudgetLedger.exhausted",
+      "BudgetLedger.snapshot"
+    ],
+    "src/panoptes/agent/reasoning/costs.py": [
+      "CostLedger.add",
+      "CostLedger.summary",
+      "ModelCallRecord.finish"
+    ],
+    "src/panoptes/agent/reasoning/link.py": [
+      "build_chain"
+    ],
+    "src/panoptes/models/budget.py": [
+      "BudgetLedger.record_call",
+      "BudgetLedger.apply_next_degrade",
+      "BudgetLedger.record_payload_downgrade",
+      "BudgetLedger.summary"
+    ],
+    "src/panoptes/agent/jobs/runner.py": [
+      "create_job",
+      "persist_state",
+      "run_job",
+      "_finish",
+      "_write"
+    ],
+    "src/panoptes/platform/agent_api.py": [
+      "_investigation_reply",
+      "_finish_chat_investigation",
+      "_record_flow_run",
+      "mount_agent_api",
+      "_project_inherited",
+      "_attach_dispatch_shadow"
+    ]
+  },
+  "rule_descriptions": {
+    "shape_execution_branch": "shape/question-shape selects an execution branch",
+    "intent_execution_branch": "intent selects an execution branch",
+    "generic_fallback_scan": "scene mismatch falls back to fixed scan/generic execution",
+    "react_pre_planner": "a planner runs before or beside the authoritative ReAct loop",
+    "planner_unit": "an independent Planner class/factory is declared",
+    "fixed_prompt_tool_sequence": "a fixed tool sequence is embedded in an executable prompt",
+    "static_empty_args": "a static tool plan uses empty args",
+    "accept_evidence_clear": "the ReAct accept path clears formal observations/evidence ids",
+    "degraded_evidence_clear": "the degraded path clears formal observations/evidence ids",
+    "run_store_declaration": "an additional run/trace store type is declared",
+    "run_store_writer": "an authoritative run/trace writer function is declared",
+    "second_authoritative_writer": "a second authoritative Writer type is declared",
+    "state_writer": "a legacy/local investigation-state writer remains authoritative",
+    "cost_writer": "a legacy/local budget or cost writer remains authoritative",
+    "syntax_error": "a production source file cannot be parsed",
+    "missing_source": "a fingerprinted production source file is missing"
+  },
+  "legacy_findings": [
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/budget.py",
+      "line": 53,
+      "symbol": "HarnessBudget.begin_iteration",
+      "key": "cost_writer|src/panoptes/agent/harness/budget.py|HarnessBudget.begin_iteration|FunctionDef|da1054dd90f46631",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/budget.py",
+      "line": 60,
+      "symbol": "HarnessBudget.before_tool",
+      "key": "cost_writer|src/panoptes/agent/harness/budget.py|HarnessBudget.before_tool|FunctionDef|d518b2781049cd77",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/budget.py",
+      "line": 67,
+      "symbol": "HarnessBudget.observe_model",
+      "key": "cost_writer|src/panoptes/agent/harness/budget.py|HarnessBudget.observe_model|FunctionDef|f3efe44c5735f587",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 379,
+      "symbol": "DbRunLog.finish",
+      "key": "cost_writer|src/panoptes/agent/harness/runlog.py|DbRunLog.finish|FunctionDef|56b6530804cebd8f",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 807,
+      "symbol": "JsonlRunLog.finish",
+      "key": "cost_writer|src/panoptes/agent/harness/runlog.py|JsonlRunLog.finish|FunctionDef|dc788ccd368bda67",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 322,
+      "symbol": "persist_state",
+      "key": "cost_writer|src/panoptes/agent/jobs/runner.py|persist_state|FunctionDef|58fede9e88e46dbc",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/planner.py",
+      "line": 197,
+      "symbol": "Planner._record",
+      "key": "cost_writer|src/panoptes/agent/loop/planner.py|Planner._record|FunctionDef|8fa5d71eeb9f4536",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/service.py",
+      "line": 226,
+      "symbol": "_drain_usage",
+      "key": "cost_writer|src/panoptes/agent/loop/service.py|_drain_usage|FunctionDef|b205eca686fe3c22",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/service.py",
+      "line": 240,
+      "symbol": "_record_synthesis",
+      "key": "cost_writer|src/panoptes/agent/loop/service.py|_record_synthesis|FunctionDef|4e9287e8afea1bd1",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 106,
+      "symbol": "_charge",
+      "key": "cost_writer|src/panoptes/agent/loop/state.py|_charge|FunctionDef|c8e980e06801696a",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 310,
+      "symbol": "InvestigationState.record_cost",
+      "key": "cost_writer|src/panoptes/agent/loop/state.py|InvestigationState.record_cost|FunctionDef|48f481c6d8c01409",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 327,
+      "symbol": "InvestigationState.add_observation",
+      "key": "cost_writer|src/panoptes/agent/loop/state.py|InvestigationState.add_observation|FunctionDef|31660f58cdbb1b0a",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/loop/store.py",
+      "line": 25,
+      "symbol": "save",
+      "key": "cost_writer|src/panoptes/agent/loop/store.py|save|FunctionDef|e2a38f6c239ae914",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/budget.py",
+      "line": 100,
+      "symbol": "BudgetLedger.record_round",
+      "key": "cost_writer|src/panoptes/agent/reasoning/budget.py|BudgetLedger.record_round|FunctionDef|cbc7ccb2e3143b9a",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/budget.py",
+      "line": 103,
+      "symbol": "BudgetLedger.record_observe",
+      "key": "cost_writer|src/panoptes/agent/reasoning/budget.py|BudgetLedger.record_observe|FunctionDef|b9cb57a6ef32532d",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/costs.py",
+      "line": 41,
+      "symbol": "ModelCallRecord.finish",
+      "key": "cost_writer|src/panoptes/agent/reasoning/costs.py|ModelCallRecord.finish|FunctionDef|b8af84bd4497c5ea",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/reasoning/costs.py",
+      "line": 70,
+      "symbol": "CostLedger.add",
+      "key": "cost_writer|src/panoptes/agent/reasoning/costs.py|CostLedger.add|FunctionDef|4a9e6fe36de154c0",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 592,
+      "symbol": "write",
+      "key": "cost_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 638,
+      "symbol": "patch",
+      "key": "cost_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 149,
+      "symbol": "BudgetLedger.record_call",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.record_call|FunctionDef|1ae367d419a34629",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 166,
+      "symbol": "BudgetLedger.apply_next_degrade",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.apply_next_degrade|FunctionDef|374618e8771c014b",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 199,
+      "symbol": "BudgetLedger.record_payload_downgrade",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.record_payload_downgrade|FunctionDef|dd4de7a3c83cba9e",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "cost_writer",
+      "path": "src/panoptes/models/budget.py",
+      "line": 226,
+      "symbol": "BudgetLedger.mark_skipped",
+      "key": "cost_writer|src/panoptes/models/budget.py|BudgetLedger.mark_skipped|FunctionDef|0e51a4b56abd7b19",
+      "detail": "a legacy/local budget or cost writer remains authoritative"
+    },
+    {
+      "rule": "intent_execution_branch",
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "line": 205,
+      "symbol": "should_use_agent_loop",
+      "key": "intent_execution_branch|src/panoptes/agent/loop/runtime.py|should_use_agent_loop|If|9dc860cd760d61b7",
+      "detail": "intent selects an execution branch"
+    },
+    {
+      "rule": "intent_execution_branch",
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "line": 207,
+      "symbol": "should_use_agent_loop",
+      "key": "intent_execution_branch|src/panoptes/agent/loop/runtime.py|should_use_agent_loop|If|de5684a01dc054c8",
+      "detail": "intent selects an execution branch"
+    },
+    {
+      "rule": "planner_unit",
+      "path": "src/panoptes/agent/loop/planner.py",
+      "line": 186,
+      "symbol": "Planner",
+      "key": "planner_unit|src/panoptes/agent/loop/planner.py|Planner|ClassDef|1e2d79b86ea8dc1d",
+      "detail": "an independent Planner class/factory is declared"
+    },
+    {
+      "rule": "planner_unit",
+      "path": "src/panoptes/agent/loop/service.py",
+      "line": 166,
+      "symbol": "build_planner",
+      "key": "planner_unit|src/panoptes/agent/loop/service.py|build_planner|FunctionDef|43000556def940d1",
+      "detail": "an independent Planner class/factory is declared"
+    },
+    {
+      "rule": "react_pre_planner",
+      "path": "src/panoptes/agent/plan_tools.py",
+      "line": 42,
+      "symbol": "heuristic_plan",
+      "key": "react_pre_planner|src/panoptes/agent/plan_tools.py|heuristic_plan|FunctionDef|1cf55b1b0568c546",
+      "detail": "a planner runs before or beside the authoritative ReAct loop"
+    },
+    {
+      "rule": "run_store_declaration",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 201,
+      "symbol": "DbRunLog",
+      "key": "run_store_declaration|src/panoptes/agent/harness/runlog.py|DbRunLog|ClassDef|6179c20f1ff5bc0d",
+      "detail": "an additional run/trace store type is declared"
+    },
+    {
+      "rule": "run_store_declaration",
+      "path": "src/panoptes/agent/harness/runlog.py",
+      "line": 783,
+      "symbol": "JsonlRunLog",
+      "key": "run_store_declaration|src/panoptes/agent/harness/runlog.py|JsonlRunLog|ClassDef|d7520999819889df",
+      "detail": "an additional run/trace store type is declared"
+    },
+    {
+      "rule": "run_store_writer",
+      "path": "src/panoptes/agent/loop/store.py",
+      "line": 25,
+      "symbol": "save",
+      "key": "run_store_writer|src/panoptes/agent/loop/store.py|save|FunctionDef|e2a38f6c239ae914",
+      "detail": "an authoritative run/trace writer function is declared"
+    },
+    {
+      "rule": "run_store_writer",
+      "path": "src/panoptes/agent/run_events.py",
+      "line": 87,
+      "symbol": "append",
+      "key": "run_store_writer|src/panoptes/agent/run_events.py|append|FunctionDef|5fcd406a663b35eb",
+      "detail": "an authoritative run/trace writer function is declared"
+    },
+    {
+      "rule": "run_store_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 592,
+      "symbol": "write",
+      "key": "run_store_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+      "detail": "an authoritative run/trace writer function is declared"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/agent_runtime.py",
+      "line": 721,
+      "symbol": "_note_tool_coverage",
+      "key": "state_writer|src/panoptes/agent/agent_runtime.py|_note_tool_coverage|FunctionDef|73ff656129e2e867",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/core.py",
+      "line": 188,
+      "symbol": "_finish_run",
+      "key": "state_writer|src/panoptes/agent/core.py|_finish_run|FunctionDef|8a2286faff51e84b",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/core.py",
+      "line": 1312,
+      "symbol": "_remember_evidence_unit",
+      "key": "state_writer|src/panoptes/agent/core.py|_remember_evidence_unit|FunctionDef|cc215e7822865455",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 63,
+      "symbol": "_write",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|_write|FunctionDef|48be044a97b02789",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 128,
+      "symbol": "create_job",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|create_job|FunctionDef|dc0426c81e4de144",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 322,
+      "symbol": "persist_state",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|persist_state|FunctionDef|58fede9e88e46dbc",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/jobs/runner.py",
+      "line": 389,
+      "symbol": "_finish",
+      "key": "state_writer|src/panoptes/agent/jobs/runner.py|_finish|FunctionDef|5f834a6a93ebc173",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/runtime.py",
+      "line": 246,
+      "symbol": "note_coverage",
+      "key": "state_writer|src/panoptes/agent/loop/runtime.py|note_coverage|FunctionDef|f5f2fff3902e52ea",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 211,
+      "symbol": "InvestigationState.evolve",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.evolve|FunctionDef|ca31b00a7853e161",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 310,
+      "symbol": "InvestigationState.record_cost",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.record_cost|FunctionDef|48f481c6d8c01409",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 327,
+      "symbol": "InvestigationState.add_observation",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.add_observation|FunctionDef|31660f58cdbb1b0a",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 404,
+      "symbol": "InvestigationState.add_step",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.add_step|FunctionDef|81f3a4515cce2e77",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 439,
+      "symbol": "InvestigationState.transition",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.transition|FunctionDef|b3015bc560c08229",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/state.py",
+      "line": 448,
+      "symbol": "InvestigationState.start",
+      "key": "state_writer|src/panoptes/agent/loop/state.py|InvestigationState.start|FunctionDef|12e24a1f36470da1",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/loop/store.py",
+      "line": 25,
+      "symbol": "save",
+      "key": "state_writer|src/panoptes/agent/loop/store.py|save|FunctionDef|e2a38f6c239ae914",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 158,
+      "symbol": "persist_plan",
+      "key": "state_writer|src/panoptes/agent/planning.py|persist_plan|FunctionDef|575833ea75b481d9",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 191,
+      "symbol": "issue_confirmation",
+      "key": "state_writer|src/panoptes/agent/planning.py|issue_confirmation|FunctionDef|ee342aa9e7487370",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 220,
+      "symbol": "confirm_plan",
+      "key": "state_writer|src/panoptes/agent/planning.py|confirm_plan|FunctionDef|75ab65819bc6fb2a",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/planning.py",
+      "line": 291,
+      "symbol": "save_replan",
+      "key": "state_writer|src/panoptes/agent/planning.py|save_replan|FunctionDef|5c9813ab5448fcfb",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/reasoning/controller.py",
+      "line": 1090,
+      "symbol": "ReasoningController._persist_observations",
+      "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._persist_observations|FunctionDef|b098aecf86a1478f",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/reasoning/controller.py",
+      "line": 1346,
+      "symbol": "ReasoningController._write_claim",
+      "key": "state_writer|src/panoptes/agent/reasoning/controller.py|ReasoningController._write_claim|FunctionDef|62a0f767e4929204",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 592,
+      "symbol": "write",
+      "key": "state_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 638,
+      "symbol": "patch",
+      "key": "state_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/agent/run_record.py",
+      "line": 654,
+      "symbol": "sync_task_status",
+      "key": "state_writer|src/panoptes/agent/run_record.py|sync_task_status|FunctionDef|d1267d3183c5b73a",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/platform/agent_api.py",
+      "line": 65,
+      "symbol": "_record_flow_run",
+      "key": "state_writer|src/panoptes/platform/agent_api.py|_record_flow_run|FunctionDef|72625bdf5f03de8e",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/platform/agent_api.py",
+      "line": 433,
+      "symbol": "_finish_chat_investigation",
+      "key": "state_writer|src/panoptes/platform/agent_api.py|_finish_chat_investigation|FunctionDef|e2ac32390d6c019e",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    },
+    {
+      "rule": "state_writer",
+      "path": "src/panoptes/platform/agent_api.py",
+      "line": 1278,
+      "symbol": "mount_agent_api.confirm_agent_plan",
+      "key": "state_writer|src/panoptes/platform/agent_api.py|mount_agent_api.confirm_agent_plan|AsyncFunctionDef|d9f4e3ae48a2ab76",
+      "detail": "a legacy/local investigation-state writer remains authoritative"
+    }
+  ],
+  "symbol_fingerprints": {
+    "src/panoptes/agent/agent_runtime.py": {
+      "PanoptesAgentRuntime.run": "4ba0d05127f7c70e73f1d652c9f9259254b16b1482b20560113587cc615991e9",
+      "_evidence_plan_hint": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_make_tools": "b1485173914e57c03389a181cf993565bc231746e345eabdb8453f8cb02453fe",
+      "_note_tool_coverage": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54",
+      "_plan_block": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_system_prompt": "bf36c88007479ac766747d976031446c48171afacf963a4bf48c63a9ebeb5f86",
+      "answer_with_fallback": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
+    },
+    "src/panoptes/agent/core.py": {
+      "_a2_answer_from_react": "08357c1d093f1772a41d374d84a57de874c9663b5c94064d033c3692138612e3",
+      "_deep_reasoning": "3202fbcd9c04e1b5cc54a1c1dd1e15d81c6d612c064ca728ec26920386014579",
+      "_finish_run": "8a2286faff51e84bf96cb802778a37cb7ae8c11a97822b28147dd8e82cd036c6",
+      "_observe_reply_route": "c8b9aa4e3bbca9fe1c6221d6f850be95d926f4d36b73d206df1c28cff63991f3",
+      "_remember_evidence_unit": "cc215e782286545554da5de2a81ec5c3eb0c9e3e77bd52098f4ab2f91245f58b",
+      "_reuse_evidence_unit": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802",
+      "_run_multi_video_loop": "b196e224dc36d477658fe0afea04d0226dd67ce89b48ea65f56d4f8ffe1753ed",
+      "_vision_observations": "fc6905dbe7945bb519ba896d5af0bfc3cefa7b3ffd6b8a5c97b0445e9b459d9e",
+      "handle_turn": "b9031dc5683717ae95e6b2a4ff0f1fe240083a4899b3ec28f3ff7fdfa232bea4"
+    },
+    "src/panoptes/agent/harness/budget.py": {
+      "HarnessBudget.before_tool": "d518b2781049cd77c42989df53b79b928a5a0d65624c96df38af72ebbd4d34eb",
+      "HarnessBudget.begin_iteration": "da1054dd90f46631e1eeefaf5a4a28e5c20180b4fdaee01495cacd138fd52cec",
+      "HarnessBudget.observe_model": "f3efe44c5735f5871e5aab91a499df6e4bd0a6a33e66aead1ef8c6958557b135",
+      "HarnessBudget.snapshot": "05a27ae297b3f4ed1adfaed57277a8eff9b6bd82fe35fbae66fbe627ff3dc71d"
+    },
+    "src/panoptes/agent/harness/runlog.py": {
+      "DbRunLog": "6179c20f1ff5bc0d5742229b631246bb7ac93645cf99b7df8b9ca2bc268aea3b",
+      "DbRunLog.finish": "56b6530804cebd8f4ed94b9c35115af3e2294b7cb74fe6c3f9013a9648b9c645",
+      "DbRunLog.start": "96c9562983018d58b77acf8cc2a689f01dad2a26dc591ebea66fb9bfd976f34e",
+      "DbRunLog.step": "97ca102e3230e53455173fdc3893bd75271e706c41a3c364574e446283558197",
+      "JsonlRunLog": "d7520999819889df45349d456522a554238d029414e94e6b29663c444432b54e",
+      "JsonlRunLog._write": "d99fdd1476e68effa20a2bfde833b8e709944c658cc18bc1801cc7319ae4d440",
+      "JsonlRunLog.finish": "dc788ccd368bda676d6edcdbe1ca2ff3eadd8b2fe87887cee21894b3a3b6fa2a",
+      "JsonlRunLog.start": "1cc993b63fa6ba5aa4bad6e0edff8a62dd01574e4350c4012a12976601deb4e4",
+      "JsonlRunLog.step": "a75c1a06075bba58143a7646d6ef17aa2528055045112a429620f3ed5e6d74af",
+      "read_agent_run": "96c9e19b6021c8eb96639f1cf34608d83c386618841fd183fb3a8a89c8aef406"
+    },
+    "src/panoptes/agent/harness/runtime.py": {
+      "HarnessRuntime._build_agent": "32982e58a504a965569d1b14a1d88ee8afbefdb36e58595a3903250ab4a7d55f",
+      "HarnessRuntime.run": "3cdf83b982e406c7510105aff6dc0f0e11e230b17639949d323bd71ce76caa3c"
+    },
+    "src/panoptes/agent/jobs/runner.py": {
+      "_finish": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd",
+      "_write": "48be044a97b027897abd8e7ee49658b715d49ac3d7398c031f07af22c2a0a42c",
+      "create_job": "dc0426c81e4de1448e201258187459d692d1f21453c60cce416eca63c99ccb44",
+      "persist_state": "58fede9e88e46dbcaa822278a32da8c2447cebeefc321851310872010158ae32",
+      "run_job": "edf01d1b9e2c55135ae09edba68dc4795c29460ae7efccf64b713cb7d4423ebf"
+    },
+    "src/panoptes/agent/loop/cost.py": {
+      "by_capability": "a6d66d3eda7ee0e0616d3f7e9aa82c29996c1a56855d0f314ba8c2c2084eea0f",
+      "entry_from_llm": "db02e710e9fdbb9b85c3c6464f3418723e07937eb0df66decaf39a809c3b35ce",
+      "new_entry": "7b454c432a75297b00bc0b7fb8b3d5d87256c18372a320476d9557d85f96c801",
+      "totals": "4cdf0584f946088072c035d555261c4ba6926bccfd7734da4d0106b1f5d6e012"
+    },
+    "src/panoptes/agent/loop/dispatch.py": {
+      "OPS": "177954f1d45d4b92d3bd2a566fc6e1851a5e14e25d20c31d29f935f0305bc252",
+      "RunPlan.ops": "2bad53fd947b6189e07e0a116c3954e22d10116976c141e0ca065b30d04c8a18",
+      "RunPlan.shape": "cf26f9b7f9d531b8c231790f950007f6f0fa19a15cf3f2c2afd4ce17b72e514d",
+      "SPEND_OPS": "cdde0f19e2622aef6f1ceb9873f297aa894c8bf02634171de9ce4b6762f41db0",
+      "_SELECTOR_OPS": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_SHAPE_COST": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_observe_ops": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_selector_ops": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_tool": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "dispatch": "f04bde910b49df185b3fdb9adb92629719b4aa93dff04b8b02f1a6dab71e3268"
+    },
+    "src/panoptes/agent/loop/planner.py": {
+      "Planner": "1e2d79b86ea8dc1da20b851c0e4ef6757fc57e09bffdb8e1014c6f14f4f9dc23",
+      "Planner._record": "8fa5d71eeb9f4536cf787af60e1a1ba5335c11332aac2c72c66b9c29d9a38979",
+      "Planner.make_plan": "32b674bfc57e0e41b61531f9feef7680d1ee5cded977d02c8dfb16c0cf7ed142",
+      "Planner.next_action": "f6ae898687d588aebf41e78c90e1697b55bb03af8078aa3928c2bc30f5f73c3a",
+      "Planner.revise": "975d2b505f57ca54fb592d5a283fb165c05ec4260a3aa5d8272e18ee67d602c5"
+    },
+    "src/panoptes/agent/loop/runtime.py": {
+      "EvidenceBudget": "381c289f8dba1248b86482feb44bf143cf064195477d0f9e990c023d44cb6ad9",
+      "for_video": "1d00120c2227fc06c077756e62fb94f29a3a13a519935246714517719290aa18",
+      "memory_state": "979c4904436b8d56d8dc775ba3a5cf711909d5e0b21e24834ca52f2e8ddef617",
+      "note_coverage": "f5f2fff3902e52ea7502e7f8a9ac5397647999722cb51c79f5d57849e19c1b9c",
+      "should_use_agent_loop": "e517235bd685c98df77812c699251f3c50af730adbcee0df5a299451cd0f01b3"
+    },
+    "src/panoptes/agent/loop/service.py": {
+      "_catalog_fallback_plan": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_drain_usage": "b205eca686fe3c22691afa8b0dda7fe0b37c73e090364180e2faea26b0d7a86a",
+      "_drive": "a5f328b2f9d7f731cfe80e7ace5efe7e32709f22ded854a712aa2d61981aac94",
+      "_finish": "4c31e3e7e6fc128c6a9fe5de15d24c078ee7075fd100c341c62f520e6c860e68",
+      "_record_synthesis": "4e9287e8afea1bd174318926d3d90602a25fc4202e1362d5d2a10cc2beb2484f",
+      "_should_stop": "79f2ec8437a76e08f6270e28ee54828e218913d163c4679457c90c723085d3c2",
+      "_synthesize": "ce44675cee3ffd5c6998347020482e7b5ed64fd2415c9c388a9ab045d57895a8",
+      "build_planner": "43000556def940d1d53cc1b4c30d885ee08762adb7e1401fdfbafef69028de67",
+      "run_once": "40ff831f05c897a3dc6da962440c73f018a3b17fbc006e1ccecbadd5661debae"
+    },
+    "src/panoptes/agent/loop/state.py": {
+      "InvestigationState.add_observation": "31660f58cdbb1b0a4b906f12e63615791828fff019ae850b7c985122e4ab9f41",
+      "InvestigationState.add_step": "81f3a4515cce2e77c5fe450f992bb2a20363375e01a91bc57a64c01e7035ba07",
+      "InvestigationState.evolve": "ca31b00a7853e161fe05d768b7c438a6a1e6e32b4bad1e5523f92482521c28cc",
+      "InvestigationState.record_cost": "48f481c6d8c01409ca95b7a5446986fd95f82bd16c8854c7707febab95d5fb64",
+      "InvestigationState.start": "12e24a1f36470da1ef9ec794ab9b257c89417b6e145b4e67dbc488b52ed7a5da",
+      "InvestigationState.transition": "b3015bc560c0822916ed7c7603d8301e3211eceef474fcba887b5d63543a926c"
+    },
+    "src/panoptes/agent/loop/store.py": {
+      "load": "666c32cff3cf9b8628c5b1f0eca4254ee198a69371e858e4dbef180979711c92",
+      "load_latest": "7943998085e7762ca207fed9c5ffe70859c68e6b4486bc764b9c94a6b875f7d5",
+      "save": "e2a38f6c239ae914cdc338565c10bc8d382caa340ae29fa86039930214399365",
+      "steps": "5e4d5f4538d075002b08b8c4e11b28db2b90405da0d2ceab5ceb0b60d7547594"
+    },
+    "src/panoptes/agent/plan_tools.py": {
+      "_SYSTEM": "833d0de8f19f9ded014402bdf6e3101141854e14cbefc8e0cbcc683d33aae9d9",
+      "build_prompt": "c12148a66fde523664312a672dc61b54cd05e375c772737ffc969ffebf201859",
+      "heuristic_plan": "1cf55b1b0568c5465d6a4529dbaa0eda29d4616945f025bee182ae10b694dd25",
+      "parse_plan": "0e741b5655e8c13e588530ce40b442152e3f869cb02e24bd1618d95c88be68ed"
+    },
+    "src/panoptes/agent/planning.py": {
+      "_generic_steps": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "_recipe_for": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "confirm_plan": "75ab65819bc6fb2ac716cfb3cc9d5b3707eacc980f38b080c64592f9b559b219",
+      "issue_confirmation": "ee342aa9e74873702edfdaf4ba850f480b52a41f4ad26b9d890a045142b6e73f",
+      "persist_plan": "575833ea75b481d931b95cb4f3ab1b5403972f25499877776b2a3360c659e2a6",
+      "plan_for": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "replan": "2c9c835cc1866b18df70b4422d2ec3f5ca8282c50f33ec5711fd2e78198808b7",
+      "save_replan": "5c9813ab5448fcfb8161986843aba4994946bb5b8d1bf4d1b10699c3c0e0034e"
+    },
+    "src/panoptes/agent/reasoning/budget.py": {
+      "BudgetLedger.exhausted": "71134b4e15928fc2c4ba7a3bdbbbc9d44fb3e896d9a41cc4129ef1149bc94b22",
+      "BudgetLedger.record_observe": "b9cb57a6ef32532d410a87f63490b1b402bf26b25b2f91594b8f5e76e1182b58",
+      "BudgetLedger.record_round": "cbc7ccb2e3143b9aa8ebbd5207e2c34d0af01568f70e6451dff331b48fd4be21",
+      "BudgetLedger.snapshot": "c48ac00a33a19aa44e4a8a9a420576703d18f59ab0fd5eaa1dcbdfcc33f00ee9",
+      "ReasoningBudget": "96dee9b3c942ee1968cb5798eb8b34a1ec049749737ad00f386e43e664e05a20"
+    },
+    "src/panoptes/agent/reasoning/controller.py": {
+      "ReasoningController._call_plan_tools": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "ReasoningController._event": "f0046208a65835a75e52ee813c31b3502fc8aa841958561de48722267886b8d4",
+      "ReasoningController._persist_observations": "b098aecf86a1478fe9c3c8c0b6085101552482974f2103a8f605bd702b37219b",
+      "ReasoningController._write_claim": "62a0f767e49292040b78b67f271484def17ebd1e3af3b9bd3beee81ba23c6f9d",
+      "ReasoningController._write_memory": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "ReasoningController.run": "8054ab87a960aca0dad1b0709210049043e51d8cdf288addde212e6b901c9c5f",
+      "run_reasoning": "e049a8658197c3f0b027803fe178762dca551aa7748784b58e6ede9c50d378ef"
+    },
+    "src/panoptes/agent/reasoning/costs.py": {
+      "CostLedger.add": "4a9e6fe36de154c020b0f47bed6e9336bd684e08c8fada914163d566c55f33b1",
+      "CostLedger.summary": "7a25b25d3f28cd81d1eaadf1945532f64a5e1df7f6c75aa3da2e73b9ca2aaa2a",
+      "ModelCallRecord.finish": "b8af84bd4497c5eaa0ea8d4d1d077179d8f70d9525ee25d5af5a848d98deef8e"
+    },
+    "src/panoptes/agent/reasoning/link.py": {
+      "build_chain": "94c9a2345226667a55f7faf5404ad6f12f7dbf3220ca97b188561397d002da1a"
+    },
+    "src/panoptes/agent/run_events.py": {
+      "EVENT_TYPES": "9c99db0fed872b06c2ef60bdd6c44a31d91461c25459d26cbe6ae998c500ed55",
+      "_safe_payload": "38a4f0707234abf6f60a02f0389665edd81a85b48a5d17498f43e64fa30a3b5b",
+      "append": "5fcd406a663b35eb3a0e90bdddac1ea52b2cf4459674a3fb27b3597105b6c830",
+      "list_events": "f4709d02404cb498686534dfc1b4609987ea02b2d69db725c5aa4cb93e69dd7a"
+    },
+    "src/panoptes/agent/run_record.py": {
+      "build_record": "f2e8d0d52155efd560fb758440c60cdbb1a1bbd3f307d60d159522c4925188f0",
+      "patch": "babe2c597f9e081d5df096f4b8786e8a759f2cb2eaca0709f1935f6934fe928f",
+      "sync_task_status": "d1267d3183c5b73a961625dc813f3624f3f6d8da1066e377606f112e72f7c46e",
+      "write": "cbd4614c47aa44eb3c6648f765b10dbcfbfcd36202ca8bc3e94fb69364960af8"
+    },
+    "src/panoptes/agent/scene_guard.py": {
+      "_save": "f043ee07763268ac21ea5b1837afc5d8820c14c21594b5b63439800ba4fabeac",
+      "fit": "1c675e767fb1cf762f73b344ab78306d292ee70f7972ac76b6d43ad4704f5973",
+      "generic_fallback": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab",
+      "probe": "a25032d6fcb9d270c14b9c8a610c7f1f432409a764065fb1dc4ac75c53db3ef8"
+    },
+    "src/panoptes/models/budget.py": {
+      "BudgetLedger.apply_next_degrade": "374618e8771c014b8bf4b5a611e11eefe46c7c0e37a304d32df185f02fdd1e98",
+      "BudgetLedger.record_call": "1ae367d419a34629e0d8913f61b6e6f4e065729f7c645a5a04510cbd7c04b20b",
+      "BudgetLedger.record_payload_downgrade": "dd4de7a3c83cba9ed48568d47cf32be89364e7fdc6169ae6908fb97d4cb4d5eb",
+      "BudgetLedger.summary": "703fe19ff16e4a7de49a841c3d6677854d59046dc976a2f366642ad3f1272057"
+    },
+    "src/panoptes/platform/agent_api.py": {
+      "_attach_dispatch_shadow": "cb96845d46b08ed20a101561ad0bd796a75fff7ca5e9998175ad9f56dbbf5b60",
+      "_finish_chat_investigation": "e2ac32390d6c019e1dd61b5a7a928d41dd3629e3870828ff2e3f2051bb681a0f",
+      "_investigation_reply": "a50b873a378c13c86521f06a0c409bc6c1bbdb5ea77c1209c0ab30983c3f079b",
+      "_project_inherited": "340a324237ef5c8a0457c4fbdee4f6232b729e4e104d22bdfbe818638df38113",
+      "_record_flow_run": "72625bdf5f03de8e2ef34959fea792bcb9db264d9bd2691a98e088aedf53b5c1",
+      "mount_agent_api": "1fb85d37372acfd9f43b9032ed40c86f45394db2302c563383e3329796e46c6d"
+    }
+  },
+  "combined_fingerprint": "72360671b2896b17209123422f8da52cd57a286a76d36f5171f405c447c07096",
+  "enforce_wiring": true,
+  "wiring_baseline": {
+    "policy": "043 T186 + 046 closure: 8/8 critical capabilities are wired (EntityRegistry closed via session/reducer.py); remaining 3 pre-existing offline helper modules stay inventoried.",
+    "known_unwired_critical": [],
+    "known_unwired_modules": [
+      "panoptes.agent.session.incremental",
+      "panoptes.agent.session.independence",
+      "panoptes.evidence.conflicts"
+    ],
+    "owner_tasks": {
+      "EntityRegistry": "T186_CLOSED_BY_046",
+      "panoptes.agent.session.entity_tools": "T186_CLOSED_BY_046"
+    }
+  },
+  "session_only": {
+    "max_findings_per_rule": 0,
+    "allowed_findings": [],
+    "required_execution_owner": "openjiuwen ReAct through one InvestigationSession facade",
+    "required_trace_owner": "041 TraceEvent writer (upstream contract required; not implemented by this baseline)",
+    "required_state_owner": "InvestigationSession WorkingSet projection",
+    "required_cost_owner": "one Session BudgetLedger with direct and indirect calls",
+    "legacy_findings_must_be_removed_not_renamed": true
+  },
+  "known_boundaries": [
+    "Static AST inspection cannot observe monkey-patching, dynamic imports, runtime flags or actual database writes.",
+    "Discovery covers the frozen files plus agent/session, agent/loop, agent/reasoning, agent/harness and evidence; it is not a whole-repository proof.",
+    "Writer rules detect declared store/writer shapes; authoritative ownership still requires runtime and 041 conformance checks later.",
+    "A green default check means only no unreviewed growth/drift; it does not mean the legacy architecture is compliant.",
+    "No model, media, browser or paid gateway is invoked by this checker."
+  ],
+  "reviewed_fingerprint_changes": [
+    {
+      "date": "2026-11-16",
+      "reason": "G0/T005 controlled execution safety: explicit tool whitelist/call acceptance, direct-visual proof, crop deadline, and openjiuwen retry/output limits; no new execution engine or run store.",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "06631655db04c0663202891311da9426ece9c2519c5b5f4a60082b164e61f14d",
+          "after": "a76c44df1fa28c06b80c8233a5cd63fcd1b0d8e0bedd8eba566a6781c9171697"
+        },
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "cab655c38a0e7605a5bdd9b7b34692669f1a8c82bf008d72accac248fd0f25c2",
+          "after": "acf9024160270773c10bd0a8360c4d6064d8fc16d80ed87744ede61f7c3d54be"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "2ce239f2c873c8415efb031c3478e5ac88151125ee30b90bec55b5034504cb51",
+          "after": "8c3463be053e0297e23ecdad6a10497337fbd469fb41baa13dd82534d2b139d1"
+        }
+      },
+      "evidence": [
+        "tests/unit/test_agent_tool_execution_policy.py: 5 passed, including Runner-registration and direct-visual negative gates",
+        "tests/unit/test_harness_budget_enforced.py and ReAct/Opsis integration tests: 15 passed",
+        "tests/integration/test_pipeline_e2e.py: 14 passed, including P3 max_frames<=90",
+        "full tests/unit before this reviewed baseline update: 2506 passed, 2 skipped, only the fingerprint assertion failed"
+      ]
+    },
+    {
+      "date": "2026-11-16",
+      "reason": "041 T007–T017: converge RunRecord/RunLog/async execution/events API onto the 041 writer and read-only projections. These are reviewed adapter migrations, not new production engines; session-only still requires zero forbidden findings.",
+      "changes": {
+        "src/panoptes/agent/harness/runlog.py:DbRunLog": {
+          "before": "421916b308d0cd2adf1c3db808f8bb93691be63139aa9e632e2844d1a14c92d9",
+          "after": "6179c20f1ff5bc0d5742229b631246bb7ac93645cf99b7df8b9ca2bc268aea3b"
+        },
+        "src/panoptes/agent/harness/runlog.py:DbRunLog.finish": {
+          "before": "a53bc83c5e931743b41f3dd4e1ad45de3992ce9bf683485dc0162c0b0dc6ab8a",
+          "after": "56b6530804cebd8f4ed94b9c35115af3e2294b7cb74fe6c3f9013a9648b9c645"
+        },
+        "src/panoptes/agent/harness/runlog.py:DbRunLog.start": {
+          "before": "4922d0a9f508f33b3c5a1654691683befaf2d37f67b3fc11fda3a76781ab735a",
+          "after": "96c9562983018d58b77acf8cc2a689f01dad2a26dc591ebea66fb9bfd976f34e"
+        },
+        "src/panoptes/agent/harness/runlog.py:DbRunLog.step": {
+          "before": "79b571070be25a62f4a487bd2c4f64f76366de0b8d5c29433b5aa3049ebcaa41",
+          "after": "97ca102e3230e53455173fdc3893bd75271e706c41a3c364574e446283558197"
+        },
+        "src/panoptes/agent/run_events.py:list_events": {
+          "before": "08657cf8cd8d4f111208e61a8da214a0dbc0f5707f96fef9aa0f5550bd02d3b3",
+          "after": "f4709d02404cb498686534dfc1b4609987ea02b2d69db725c5aa4cb93e69dd7a"
+        },
+        "src/panoptes/agent/run_record.py:patch": {
+          "before": "5f40705dd7fbe9fa3a3441e506750ecc61a731023c58a8e6c3fb7d9a06243953",
+          "after": "babe2c597f9e081d5df096f4b8786e8a759f2cb2eaca0709f1935f6934fe928f"
+        },
+        "src/panoptes/agent/run_record.py:sync_task_status": {
+          "before": "5467ffaf89159ae9c4423037a91341d1f5325a042f612e5ad1c0a8e6435467e5",
+          "after": "d1267d3183c5b73a961625dc813f3624f3f6d8da1066e377606f112e72f7c46e"
+        },
+        "src/panoptes/agent/run_record.py:write": {
+          "before": "2108639c99f4a671c38e57b9c5bd4234c4833d4a0b6cd8d43e94e5b80b97995f",
+          "after": "cbd4614c47aa44eb3c6648f765b10dbcfbfcd36202ca8bc3e94fb69364960af8"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "895942dae695ce8c2077c350973dd6bc77e837da17eadc61571682642551e3dc",
+          "after": "bb9332df9befccb168f6ff55e519b0be6689402480656aed06ba5b3a166bb114"
+        }
+      },
+      "reviewed_legacy_projection_updates": [
+        {
+          "detail": "a legacy/local budget or cost writer remains authoritative",
+          "key": "cost_writer|src/panoptes/agent/harness/runlog.py|DbRunLog.finish|FunctionDef|56b6530804cebd8f",
+          "line": 379,
+          "path": "src/panoptes/agent/harness/runlog.py",
+          "rule": "cost_writer",
+          "symbol": "DbRunLog.finish"
+        },
+        {
+          "detail": "a legacy/local budget or cost writer remains authoritative",
+          "key": "cost_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+          "line": 583,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "cost_writer",
+          "symbol": "write"
+        },
+        {
+          "detail": "a legacy/local budget or cost writer remains authoritative",
+          "key": "cost_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+          "line": 629,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "cost_writer",
+          "symbol": "patch"
+        },
+        {
+          "detail": "an additional run/trace store type is declared",
+          "key": "run_store_declaration|src/panoptes/agent/harness/runlog.py|DbRunLog|ClassDef|6179c20f1ff5bc0d",
+          "line": 201,
+          "path": "src/panoptes/agent/harness/runlog.py",
+          "rule": "run_store_declaration",
+          "symbol": "DbRunLog"
+        },
+        {
+          "detail": "an authoritative run/trace writer function is declared",
+          "key": "run_store_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+          "line": 583,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "run_store_writer",
+          "symbol": "write"
+        },
+        {
+          "detail": "a legacy/local investigation-state writer remains authoritative",
+          "key": "state_writer|src/panoptes/agent/run_record.py|write|FunctionDef|cbd4614c47aa44eb",
+          "line": 583,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "state_writer",
+          "symbol": "write"
+        },
+        {
+          "detail": "a legacy/local investigation-state writer remains authoritative",
+          "key": "state_writer|src/panoptes/agent/run_record.py|patch|FunctionDef|babe2c597f9e081d",
+          "line": 629,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "state_writer",
+          "symbol": "patch"
+        },
+        {
+          "detail": "a legacy/local investigation-state writer remains authoritative",
+          "key": "state_writer|src/panoptes/agent/run_record.py|sync_task_status|FunctionDef|d1267d3183c5b73a",
+          "line": 645,
+          "path": "src/panoptes/agent/run_record.py",
+          "rule": "state_writer",
+          "symbol": "sync_task_status"
+        }
+      ],
+      "evidence": [
+        "041 core+adapter+two-pass legacy reconciliation: 149 tests collected; all executed tests passed, 1 explicit PostgreSQL live skip",
+        "async accepted initial last_event_seq corrected to 2; default */* JSON and explicit text/event-stream SSE contracts pass",
+        "old authoritative RunRecord/RunLog UPDATE/DELETE paths removed; legacy rows remain read-only fallback",
+        "no session-only approval is inferred from this default no-growth baseline update"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T052/T063/T064 implementation: sole InvestigationSession facade, scene mismatch becomes a capability gap instead of a fixed generic-scan executor, and chat/background jobs share one deterministic Session ID. No second planner, run store, event table or authoritative writer is added.",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "a76c44df1fa28c06b80c8233a5cd63fcd1b0d8e0bedd8eba566a6781c9171697",
+          "after": "cb478ece2951dcf3d6e14d76142b7394335723edccf86670c41f75bc6f709ee6"
+        },
+        "src/panoptes/agent/agent_runtime.py:_evidence_plan_hint": {
+          "before": "82d1f237665d31a87e2240b10b58214901d2a30b6b53fab923f7080bc2c1b4d8",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "acf9024160270773c10bd0a8360c4d6064d8fc16d80ed87744ede61f7c3d54be",
+          "after": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23"
+        },
+        "src/panoptes/agent/agent_runtime.py:_note_tool_coverage": {
+          "before": "ef9f3f78cb9ff8ecc88fc896f0e8f2f4e8e664cd46ecbfee26fa16e4e55f6d01",
+          "after": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83"
+        },
+        "src/panoptes/agent/agent_runtime.py:_plan_block": {
+          "before": "2b58d71ae5cfbd24e11ba7b4ebe58d9fa57d1b1292e42d264d37123e6b916a9e",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "27c5d6e296056f4fcf31adfc92dc5ca8bf9b6172fb476025e41085d01cbabe6c",
+          "after": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7"
+        },
+        "src/panoptes/agent/agent_runtime.py:answer_with_fallback": {
+          "before": "5f20189026fc9d24ede648267d8dff3f94cd61ed8b2cec8d56da78035d5fe819",
+          "after": "36e69f5f7ab552b3ffe2fdd719e39d6283efcd2ecced4d7075272d6a6bbee4fb"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "ec718962c1e978e36d23d71b7e2f99186c38fe298fb116518a072f5013326207",
+          "after": "aef52260887cf4f12e6fffad51534438c8adf71b8bad21586afc4c28756668e2"
+        },
+        "src/panoptes/agent/core.py:_remember_evidence_unit": {
+          "before": "304701f49f39d13e5d81579668754924f88cfb085d010b672af810d860b7262a",
+          "after": "3968e00a478bf527f637c941ab7ba57805f0b17867076ade5c1eec97680a885e"
+        },
+        "src/panoptes/agent/core.py:_reuse_evidence_unit": {
+          "before": "7956dc98e588c87505daab02d9388cc1771b385ac7d24c5d95e8e69974c8dc7e",
+          "after": "2fc37ae6bb91cac1eb289512801078ac5b1339d87117b68b819e4d45f0203802"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "cc173298f140510027040f86ec5b8f41a9ebf6c3e71aad4dd6d424b7e949fe5f",
+          "after": "8eed6d532d5be72bf7e4a0fa5abfc31cc65cd4a4ccfb251133262913365473c6"
+        },
+        "src/panoptes/agent/jobs/runner.py:_finish": {
+          "before": "36240a811a1a4282fd08dfbaaa188cd27e8f90819ae8bdf8761856c42ab081c8",
+          "after": "5f834a6a93ebc173affa4f3e0bcd074e22b4226bf731e0bbf1b54ea9fbfc3bdd"
+        },
+        "src/panoptes/agent/jobs/runner.py:create_job": {
+          "before": "f30750c422e218fb225774964545a9119575f3a39fdf754c010d5e5752474dd4",
+          "after": "dc0426c81e4de1448e201258187459d692d1f21453c60cce416eca63c99ccb44"
+        },
+        "src/panoptes/agent/jobs/runner.py:persist_state": {
+          "before": "74f3e1363444af9fbc6b933c252b65c6f3b2c3da18ee9cb907c8392f694bccc1",
+          "after": "58fede9e88e46dbcaa822278a32da8c2447cebeefc321851310872010158ae32"
+        },
+        "src/panoptes/agent/jobs/runner.py:run_job": {
+          "before": "1455c3191d9670e52b7ef9ce4b40119728e7a1cbee92b13025751a8ac0db9b7b",
+          "after": "edf01d1b9e2c55135ae09edba68dc4795c29460ae7efccf64b713cb7d4423ebf"
+        },
+        "src/panoptes/agent/loop/dispatch.py:OPS": {
+          "before": "3fe829e930b913f9c0d5fb39a44b321d91266d7e010fd28a49f7e10b4a246441",
+          "after": "177954f1d45d4b92d3bd2a566fc6e1851a5e14e25d20c31d29f935f0305bc252"
+        },
+        "src/panoptes/agent/loop/dispatch.py:SPEND_OPS": {
+          "before": "bd86f1166a1d940070d4ab5b46d8d52792abd9cc167a2e0dd63e38bcce86be3f",
+          "after": "cdde0f19e2622aef6f1ceb9873f297aa894c8bf02634171de9ce4b6762f41db0"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_SELECTOR_OPS": {
+          "before": "3e5f2bbfb22726b56febd12abb78338df3bbcb8a670ed770dfac07ee171041e2",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_SHAPE_COST": {
+          "before": "fd3a4b03b0d9dc74baa1bc505a7535ab2aa680e6d8d00fa7fa99c3d953489261",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_observe_ops": {
+          "before": "0164de8df67f04298b362e9d28ef39f6eea8141e9fe890cc3ced0681834acc3a",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_selector_ops": {
+          "before": "718779db2a292b623627ede28208da085a4e5353ed171326d7d47bc383088233",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:_tool": {
+          "before": "7fa709007a236f8316a02aff4426b23849db880f9dd8d3cacebed6ee7e2bf19a",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/dispatch.py:dispatch": {
+          "before": "81945159aee962d01838c9cdb9821875e4ce5e5443d00ea73ac2d0ef037b4b52",
+          "after": "f04bde910b49df185b3fdb9adb92629719b4aa93dff04b8b02f1a6dab71e3268"
+        },
+        "src/panoptes/agent/loop/runtime.py:memory_state": {
+          "before": "052961edb083e38ecf95df9f84aa3f3a4bcd3039b7dcfe5d8ae550fcc01deae1",
+          "after": "979c4904436b8d56d8dc775ba3a5cf711909d5e0b21e24834ca52f2e8ddef617"
+        },
+        "src/panoptes/agent/loop/runtime.py:note_coverage": {
+          "before": "ce07b93bca83973885343db7add3eae9a56b2d70f500915dc329e65208db4e31",
+          "after": "f5f2fff3902e52ea7502e7f8a9ac5397647999722cb51c79f5d57849e19c1b9c"
+        },
+        "src/panoptes/agent/loop/service.py:_catalog_fallback_plan": {
+          "before": "b315a2cb2f505e572a1150df89fb3d3baa16b04c240cfd3c686fda8e2f2c83ec",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/loop/service.py:_drive": {
+          "before": "537c9bb8e167c7b7ae73fa1ccbe0bfaaa0e614e392b7baf9526f013f54fa3cfc",
+          "after": "a5f328b2f9d7f731cfe80e7ace5efe7e32709f22ded854a712aa2d61981aac94"
+        },
+        "src/panoptes/agent/loop/service.py:_finish": {
+          "before": "fa8a21f88a1d999a25d526ca828ca2b2b535399cf4ee914a89c6a78bb76e5b1f",
+          "after": "4c31e3e7e6fc128c6a9fe5de15d24c078ee7075fd100c341c62f520e6c860e68"
+        },
+        "src/panoptes/agent/loop/service.py:build_planner": {
+          "before": "d1170bc8f0cafa38d4605f83b719c36954ba1a17e3e3bb98db39d152ef5faf67",
+          "after": "43000556def940d1d53cc1b4c30d885ee08762adb7e1401fdfbafef69028de67"
+        },
+        "src/panoptes/agent/loop/service.py:run_once": {
+          "before": "900c15c1b328d523497fea1d7aa8c2917e05e0f296b794f69bb04fa94fbff3f1",
+          "after": "40ff831f05c897a3dc6da962440c73f018a3b17fbc006e1ccecbadd5661debae"
+        },
+        "src/panoptes/agent/planning.py:_generic_steps": {
+          "before": "5f6623317e0529ebbbfff345de777081bbab9ed6ded47c012b131fa6b7c02ec1",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/planning.py:_recipe_for": {
+          "before": "3af44154fd28fddff33173a1b9bc4967ea0fe5310e4c54d9354f37dc94bc2cb8",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/planning.py:confirm_plan": {
+          "before": "6d41d0592b917758363ec87141dde4d467c8fa3f2ebeeaa4f2e1e003d47b29ff",
+          "after": "75ab65819bc6fb2ac716cfb3cc9d5b3707eacc980f38b080c64592f9b559b219"
+        },
+        "src/panoptes/agent/planning.py:issue_confirmation": {
+          "before": "fe071e2818bcd3662c60a69c2e7d7d4b6d01d84645064b48fbdde2759fdb10e3",
+          "after": "ee342aa9e74873702edfdaf4ba850f480b52a41f4ad26b9d890a045142b6e73f"
+        },
+        "src/panoptes/agent/planning.py:persist_plan": {
+          "before": "a14e3e7758acdd4b3a7e0c6d94494e66b91985caf5ce9e54606fd37e66e6e454",
+          "after": "575833ea75b481d931b95cb4f3ab1b5403972f25499877776b2a3360c659e2a6"
+        },
+        "src/panoptes/agent/planning.py:plan_for": {
+          "before": "4f356156f0357da20758c9341c433ec70983153bd2a847c953ad2efe50a6e595",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/planning.py:replan": {
+          "before": "1f27d245934bb807a3b12c3773b84f8d5ee9d2df45b3301553937eb6aa709d97",
+          "after": "2c9c835cc1866b18df70b4422d2ec3f5ca8282c50f33ec5711fd2e78198808b7"
+        },
+        "src/panoptes/agent/planning.py:save_replan": {
+          "before": "803e52d34da0443c5e2ee622d43c7ce8a7b3656a01b998ad304916b61424d1a1",
+          "after": "5c9813ab5448fcfb8161986843aba4994946bb5b8d1bf4d1b10699c3c0e0034e"
+        },
+        "src/panoptes/agent/reasoning/controller.py:ReasoningController._call_plan_tools": {
+          "before": "8fde3be20c806b94b6bc32551336785f6c867d2f32be80c1a68082dd865adf31",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/reasoning/controller.py:ReasoningController._write_memory": {
+          "before": "538f6c880c38c9e1bd13ef991b92e9eceae97e5b96b69bd4991e3757c2c8aede",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/agent/reasoning/controller.py:ReasoningController.run": {
+          "before": "ccff0634d43944c40a55b0fdee91ca171149130fb392eeadf866e6053259d275",
+          "after": "8054ab87a960aca0dad1b0709210049043e51d8cdf288addde212e6b901c9c5f"
+        },
+        "src/panoptes/agent/reasoning/controller.py:run_reasoning": {
+          "before": "dcd96780e3e8527c6a9d6f6f1b8bded1c4fe5fea687a3a583191f3539ff74099",
+          "after": "e049a8658197c3f0b027803fe178762dca551aa7748784b58e6ede9c50d378ef"
+        },
+        "src/panoptes/agent/reasoning/link.py:build_chain": {
+          "before": "fbc810345fa7bf67260a405548cbc5844bbe60b043778bd46335e1781907445f",
+          "after": "94c9a2345226667a55f7faf5404ad6f12f7dbf3220ca97b188561397d002da1a"
+        },
+        "src/panoptes/agent/scene_guard.py:generic_fallback": {
+          "before": "3d118ce087c644abbc2a1dcc47c3cc6445b16f44981d9da352fbf8bcb0923eca",
+          "after": "769b8995b8bf4407c89e906d67601a46266d34922a63ab1754440eecb0657aab"
+        },
+        "src/panoptes/platform/agent_api.py:_attach_dispatch_shadow": {
+          "before": "6d05240990fb7c1a047a787a7b7840e866ce4d627ad7dcbcce68dafd126157b6",
+          "after": "cb96845d46b08ed20a101561ad0bd796a75fff7ca5e9998175ad9f56dbbf5b60"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "bb9332df9befccb168f6ff55e519b0be6689402480656aed06ba5b3a166bb114",
+          "after": "2efa6be2463c9e330ff4f6859709e31218b9e0c77ca0507c4bd711e6bd38330d"
+        }
+      },
+      "evidence": [
+        "tests/unit (excluding architecture baseline assertion): completed exit 0 after migrating stale pre-cutover tests",
+        "tests/unit/test_dispatch_contract.py, test_dispatch_deep.py, test_dispatch_compare.py, test_dispatch_shadow_runtime.py: passed",
+        "tests/unit/test_scene_demotion.py, tests/regression/test_session_cutover.py: passed",
+        "scripts/dispatch_fingerprint.py --write combined=6064f4d912f1eebb; scoped dispatch baselines passed"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T063/T064 final offline cutover: deterministic chat/job Session id, 041 read-only trace projection, restored no-video A1 retrieval, retired-loop 410, and no double-finish of async runs. No second executor/planner/writer.",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "8eed6d532d5be72bf7e4a0fa5abfc31cc65cd4a4ccfb251133262913365473c6",
+          "after": "d65ede7e0f30d956cdd609b69febe9c1a23c31ad2ba9b46c29fc01a5ad139b38"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "2efa6be2463c9e330ff4f6859709e31218b9e0c77ca0507c4bd711e6bd38330d",
+          "after": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46"
+        }
+      },
+      "evidence": [
+        "tests/unit: completed exit 0",
+        "tests/contract scoped: passed",
+        "security/architecture/i18n checks passed"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T170 唯一生产组合根：① 把模型解析、端点校验、工具作用域、系统提示与预算抽成 共享的 _prepare，PanoptesAgentRuntime.run 与新的 build_session_turn_runner 共用同一次解析，杜绝两条执行面各说各话；② core.handle_turn 的 _default_runner 删除 legacy ReAct 分支，改为显式 capability_gap（多视频 for-each 保留为显式旁路并标注待收编）；③ 降级文案改为按本轮真实原因码驱动，不再写死某种配置。未新增执行引擎、run store、状态 writer 或题型/意图/关键词分支。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "cb478ece2951dcf3d6e14d76142b7394335723edccf86670c41f75bc6f709ee6",
+          "after": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "aef52260887cf4f12e6fffad51534438c8adf71b8bad21586afc4c28756668e2",
+          "after": "168cc854a4b19425ef8a5af7570623d412f5e119844a50c4795ba04f6b9c0602"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "d65ede7e0f30d956cdd609b69febe9c1a23c31ad2ba9b46c29fc01a5ad139b38",
+          "after": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "08e022a34eaf879b89b403653e5b6a619b695e41a89d33ec4535b5f64b2ebb46",
+          "after": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79"
+        }
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T172「工具→会话」的类型化覆盖契约：① 真实工具在提交类型化覆盖后，把 041 schema 形状的 coverage_delta 随载荷发出（此前 session_coverage_delta 只有 pop 没有生产者，会话的权威立方体永远是空的）；② 作用域的类型化覆盖绑定到本次调查与本次子问题，不再挂 legacy 占位身份；③ 会话侧把 delta 绑成 typed CoverageObservation 并还原源观测，使 CoverageCube.from_snapshot 能还原出真实记录、强否定门不再盲。未新增执行引擎、run store、状态 writer 或题型分支。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_note_tool_coverage": {
+          "before": "759c046245c56c55bca3b45895221105ca3212d187c3ba10dffc755834e1bf83",
+          "after": "73ff656129e2e867c736f52445881c180f2d679c45f8ab0a05ceaddff051cc54"
+        }
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "T183：zoom 的 roi 与 measure 的 track_pair/entity_pair 改用可生成 schema 的类型注解（此前 Any 注解让这些参数在模型侧没有 type，模型传不了，空间/位置推理与对象对测量无法执行）；同时把视频时长放进作用域上下文，供墙钟按视频长度伸缩。未新增执行引擎、run store、状态 writer 或题型分支。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "f216e884f1a379a22ed4d2b601bcb80e06decbeb444a436fab1c73a60c63cf23",
+          "after": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615"
+        }
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 T184/T185: (1) 接进唯一主循环链的子问题图/假设集两个状态工具——模型提议、会话拥有身份并在自己的 revision 通道落地，工具只注册在会话工具带；(2) 修 ROI 取值路径——dict ROI 此前被 tuple(roi) 解包成键名元组，放大永久 tool_unavailable；越界不再静默夹紧，改为可判定原因码。两处都**不新增执行引擎、不新增运行存储、不新增第二条写入路径**，会话仍是唯一生命周期所有者。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "8baae936ce964c4f9cd8601f5d070b9273ce6b3f133cc2033567d284db9b5615",
+          "after": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6"
+        }
+      },
+      "evidence": [
+        "tests/unit/session/test_session_object_tools.py: 14 passed（派生样板、造证拒绝、双语门、状态机拒绝、竞争解释、合并通道）",
+        "tests/unit/test_eyes_tools.py: 40 passed（归一化/像素/percent/非法形状/越界/布局冲突 + 经 _make_tools 注册的 dict ROI 端到端）",
+        "tests/unit/session/test_detect_tool.py + tests/unit/session/test_zoom_roi.py: 全绿",
+        "check_session_architecture.py --check: 本次复核后回到 OK"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043 Batch 2 + T175 显式评审更新：① agent_runtime.py:_make_tools 将实帧与测量载荷经 _Scope.review_payloads 送入 T172 四层内容复核，并修复 inspect_evidence_frame 局部变量 resolved 遮蔽导致的 UnboundLocalError（不新增执行器或写入路径）；② core.py:handle_turn 经 _eligible_evidence_unit_policy 将 EvidenceUnit 写入收窄至 stop_status == 'answered'（阻止 partial/degraded 轮次污染跨轮复用记忆，AST 控制流未增第二内核）；③ platform/agent_api.py:mount_agent_api 补全 runtime_on 分支下缺失的 agent_runtime_mod 导入修复 /api/agent/chat 500 崩溃；④ 接入 T175 生产接线门禁与工作树接线棘轮（7/8 关键能力已接通，EntityRegistry 显式留归 T186 追踪且 --wiring-only 保持严格失败直到清零）。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "8c2fca3dcfe1d518ab7a747b9c4e8d361da647ac075493bb00fc6559c6dbe1d6",
+          "after": "9de238812fc131bec736ba02ccb587ca9b11fcc65e7a02960715d0f3530b5c99"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "6a6522e1a92e58522923b891d4e5ab6433ee2d8125ab904d3e26a55de6a34be9",
+          "after": "16368e5004699d0d8b9d938aed051d029d45d6c6738bc199d22654f6f375ec6f"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "9d04f3adad0481dfd496a916d7e7ca3b5813125b89babc26df915911ded3fd79",
+          "after": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth",
+        "scripts/check_session_architecture.py --wiring-only --json: exits 1 reporting remaining EntityRegistry(T186) + 5 module gaps",
+        "tests/unit, tests/integration, tests/contract: full suites verified after Batch 2 + T173 + T175"
+      ]
+    },
+    {
+      "date": "2026-11-17",
+      "reason": "043/045 Closed-Loop Audit Hardening显式评审更新：① harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run): 移除虚假前置/后置 rail_trace 遥测，改由 openjiuwen ReActAgent 真注册 TaskPlanningRail/TaskCompletionRail/SkillUseRail 与 VisualWorkingMemoryContextProcessor，并绑定 _steering_queue；② core.py:handle_turn: 统一 TaskContract/QuestionGraph 证据政策（043.claim-policy@1, independent_verification_required=True），并通过 reconcile_verified_answer_body / _reconcile_captured_answer 将未通过四层复核或 body_eligible=False 的命题严格隔离于已验证正文外、同步已验证 claim_ids 至 run_record（零新增控制流分支与持久化 writer，dispatch_fingerprint 保持一致）。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "16368e5004699d0d8b9d938aed051d029d45d6c6738bc199d22654f6f375ec6f",
+          "after": "23dedbb040c462affbb199d4705b0cb6dd87f81642825f1fb3162a1f719bb7b8"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "8c3463be053e0297e23ecdad6a10497337fbd469fb41baa13dd82534d2b139d1",
+          "after": "ef733cdf0e5971a839a52f728ca6a8e1cedad1d130697bed5906ad30c7f9951c"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "989e1a31d8871ffabaee905ba30489021669bbe963f45ed655f2a44385643167",
+          "after": "2429eb0c07da1d4771b21903acc6cc5b4c981930642a7b4a38f73caa4f612cdc"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline fb252129dbe2c6ef",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth (state_writer=27 unchanged)",
+        "tests/unit/session/test_proposition_verification_body.py + tests/integration/test_session_verification_reopen_e2e.py + tests/integration/test_dynamic_workflow_backtrack.py + tests/integration/test_045_ablation_harness.py: all passed"
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "reason": "046 Dossier-Reducer Closure（T029–T031, T036–T037 + 跟踪帧号对齐修复）显式评审更新：① agent_runtime.py:_make_tools 注册零模型工具 propose_claim、将在线 measure_gap_window 统一经 tools.measure.measure_window(..., metric='gap') 接回 gap_scan.v1（method_owner='gap_scan'）并按持久 tracker 的 frame_index_offset 对齐窗口帧索引（修复跨窗口复调后 frame_index 偏移导致 boxes_a/b 全空），另注册多源动态协同工具 investigate_source（绑定 SubagentRail + 同租户 404 隔离）；② core.py:handle_turn 拆除 len(videos)>1 的 legacy observe_agent 旁路，仅保留单条 InvestigationSession 控制面并向 _a2_answer_from_react 透传 tokens_unknown；③ core.py:_remember_evidence_unit 增加基于 verified head claims 的 delayed approval 门（未全通过四层核验一律落 pending_review，禁自批 approved）；④ session/reducer.py + session/runtime.py 接入 WorkingSetReducer 与 EntityRegistry（8/8 关键能力接线闭合，budget_review 与 entity_tools 脱离 unwired 缺口），count_growth 与 domain_boundary_findings 均为零。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "9de238812fc131bec736ba02ccb587ca9b11fcc65e7a02960715d0f3530b5c99",
+          "after": "4669a710b333fb01b63fddd9721f5affbe6c289c70bc82151def08869aafcc79"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "168cc854a4b19425ef8a5af7570623d412f5e119844a50c4795ba04f6b9c0602",
+          "after": "07ecfb1b0e6a5a274506317da776837429a8f64701479570c4071227e93a76cd"
+        },
+        "src/panoptes/agent/core.py:_remember_evidence_unit": {
+          "before": "3968e00a478bf527f637c941ab7ba57805f0b17867076ade5c1eec97680a885e",
+          "after": "cc215e782286545554da5de2a81ec5c3eb0c9e3e77bd52098f4ab2f91245f58b"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "23dedbb040c462affbb199d4705b0cb6dd87f81642825f1fb3162a1f719bb7b8",
+          "after": "2b3d0d443cdead3abf81c42998f17762e08651513ca05c925d8b490c4563ffb2"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34",
+          "after": "6c92b137536c4d417e40761cb57ea0a853edaa2e2acde8d43314e889d017d170"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline 826a422a35292ef4",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with zero count_growth and 8/8 critical capabilities wired",
+        "046 US1–US6 + T045–T047 live frontend & error-transparency contracts + full session unit/contract/integration suites"
+      ]
+    },
+    {
+      "date": "2026-11-18",
+      "reason": "046 T045–T047 补充评审（在线错误透明 + 前端案卷工作台接线）：① core.py:handle_turn(_default_runner) 停止把 context['session_runtime_error']（如 model_url_blocked / no_model）吞并改写为泛化 capability_gap，改为如实保留原因码并生成双语修复提示（不增控制分支或第二执行器）；② platform/agent_api.py:mount_agent_api 经只读 _session_dossier_summary 向 /api/agent/chat 返回与消息载荷持久写入 investigation_id / session_run_id / dossier_summary，并补全 GET /api/agent/runs/{id}/trace 对 plan.session_trace_id 的 041 只读投影（仍 zero state_writer growth）。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "bcaa9e9d4729835e01a166d669b9e94de90f30dc77b3d4ac3df116e7de52f146",
+          "after": "2b3d0d443cdead3abf81c42998f17762e08651513ca05c925d8b490c4563ffb2"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "e3e23e0fc0d390c36a26a1914d8b0b9ca47249521bf75e9c19b0af6e47826c34",
+          "after": "6c92b137536c4d417e40761cb57ea0a853edaa2e2acde8d43314e889d017d170"
+        }
+      }
+    },
+    {
+      "date": "2026-11-18",
+      "reason": "046 收口后通用推理与实时思考过程可视化评审更新：① agent_runtime.py (_make_tools, _system_prompt): 允许截断容错保底仅在严格直视觉模式/过短文本降级，扩展通用视频推理提示指引与表格输出规范（domain_boundary_findings 维持 0）；② harness/runtime.py (_build_agent, run): 视频取证工具场景放宽 max_tokens 至 8192 并保留迭代触顶前的最后模型正文/推理草稿；③ core.py (_a2_answer_from_react, handle_turn): 空正文时展示分区观察清单、非空 cov 才宣称全片完成、保留前序有效答复、传显式 user budget_expansion_approval（不静默改写累计额度），并将错误回退/答复合并抽离至顶层辅助函数（维持 handle_turn ifs <= 21）；④ platform/agent_api.py (mount_agent_api): 为 auto/analysis/deep 绑定视频首问/追问统一支持 Prefer: respond-async / respond_async=true 立即 202 返回并接入只读 ChatProgressRecorder 增量推送与思考过程落盘，不增第二执行器或写存储。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "4669a710b333fb01b63fddd9721f5affbe6c289c70bc82151def08869aafcc79",
+          "after": "186fdd7d64f70bc4d376654fae9beaecc517a920c5c6c102677ffbf933fb93f9"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "3f52cf5c812f8f98d0c66ef07421d64a74f90590b64ef406a974f6d4a4712cd7",
+          "after": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56"
+        },
+        "src/panoptes/agent/core.py:_a2_answer_from_react": {
+          "before": "07ecfb1b0e6a5a274506317da776837429a8f64701479570c4071227e93a76cd",
+          "after": "08357c1d093f1772a41d374d84a57de874c9663b5c94064d033c3692138612e3"
+        },
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "2b3d0d443cdead3abf81c42998f17762e08651513ca05c925d8b490c4563ffb2",
+          "after": "b497601c66426978390910a1d08c9482219d4fcf54989ccf35b371520a2195ab"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "ef733cdf0e5971a839a52f728ca6a8e1cedad1d130697bed5906ad30c7f9951c",
+          "after": "326c589d8f26c850b8521391a168eb358280bbd7e525b27a3ebd9b2b38699c1d"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "2429eb0c07da1d4771b21903acc6cc5b4c981930642a7b4a38f73caa4f612cdc",
+          "after": "b7347186c98290fb8b74ca592b6d0ded41a3350d1805c7ab57abdfff47b06bba"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "6c92b137536c4d417e40761cb57ea0a853edaa2e2acde8d43314e889d017d170",
+          "after": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: expected OK with count_growth=[] and domain_boundary_findings=[]",
+        "tests/contract/test_chat_live_progress_and_a2ui.py + tests/contract/test_046_live_frontend_wiring.py + tests/unit + tests/contract + tests/integration: verified"
+      ]
+    },
+    {
+      "date": "2026-11-19",
+      "reason": "异步视频聊天工作台 404 修复（推理工作台加载失败）显式评审更新：agent_api.py 新增 _accept_async_chat_run/_fail_async_chat_run 两个 helper，在 /api/agent/chat 的 respond-async 视频分支**受理时**即落一条 status=running 的运行记录（run_record.write，041 append-only），终态仍由 core._finish_run 追加；此前受理只回 run_id 不落记录，导致 /api/agent/runs/{id} 与 plan/trace/artifacts/events 在整个运行期间全部 404（跨用户/不存在同形 404），工作台因此显示“加载失败”。两个 helper 只调用既有 run_record 门面，未新增执行器/前置 Planner/清证据/权威 writer：count_growth 与 unexpected_findings 均为零，current_counts 与评审前完全一致。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "d4b56e2b20e9a3fb2dbc0330cddbb00dd173859512fb9397177164aa92795203",
+          "after": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a"
+        }
+      }
+    },
+    {
+      "date": "2026-11-19",
+      "reason": "049-adaptive-investigation-effort 显性投入度（medium/high[默认]/max）、四层智慧抽帧金字塔与纯 Agent 入口评审更新（Constitution v1.6.0）：① agent_runtime.py (_make_tools): 接入 EffortProfile 确定性参数投影（保持单一 ReAct 环、零第二执行器）、透传 effort/layout/adaptive_dedup/top_k/domain_hint、解除 8 帧硬锁提升 detect_window 至 1-2fps 零 token 采样并按需静音非碰撞场景的碰撞交汇提示、移除无条件体育记分牌后缀（domain_boundary_findings 维持 0）；② platform/agent_api.py (mount_agent_api): /api/agent/chat 受理顶层 effort（422 校验非法值、默认 high、向后兼容 preset/budget_tier/mode）并透传至上下文与响应体。count_growth 与 unexpected_findings 均为零，dispatch-baseline 未改动。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "186fdd7d64f70bc4d376654fae9beaecc517a920c5c6c102677ffbf933fb93f9",
+          "after": "d9a417904b8097bfe725b2e100deb8f16dd9e98de607c0336fd46cabc6e22b22"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "b327b38afea84c59f2ab8f90b0750042120e0fe4041c830423aa3360683e760a",
+          "after": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK (count_growth=[], domain_boundary_findings=[])",
+        "scripts/check_i18n.py --check: missing=0",
+        "ruff check src tests: All checks passed"
+      ]
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "迭代触顶诚实收尾修复（用户实测 run_537338a5f09cfc65：36 轮耗尽后 SDK 返回 'Max iterations reached without completion'，旧判断只匹配 'maximum iterations' 子串失配，错误串被当正常答案流入 claim/独立复核管线并展示为'未通过复核命题'）：HarnessRuntime.run 现按 result_type=='error' 与 'max iterations'/'maximum iterations' 双措辞识别触顶，优先抢救 last_content，否则抛 BudgetExceeded('iterations'/'incomplete') 走 049 阶段性汇总兜底。同批预算翻倍（effort 表/config 默认/reentry 墙钟 185→370s/HarnessBudget 默认）不改执行架构：count_growth=0、domain_boundary_findings=0、无第二执行器。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "b7347186c98290fb8b74ca592b6d0ded41a3350d1805c7ab57abdfff47b06bba",
+          "after": "5f8774188a137fa1bb795511c9c9bf4b5996e65734422cf05f40022b3300285d"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 L5.1 证据图落库（宪法 XII 可审计）：handle_turn 的会话 facade 在 service.turn 之后无条件调用模块级辅助函数 _persist_reviewed_evidence_graph（条件与 try/except 在辅助函数内，handle_turn if 分支数保持 20 不增，宪法 X；033 分发指纹完全未变），把当轮复核后的证据图（claim+四层复核+全量观察）持久化到 investigation_evidence_edges/investigation_findings；此前会话路径只在内存持图，三条上午 investigation 的 edges/findings 均 0 行，降级码背后的复核原文进程后不可审计。落库失败仅 warning 留痕、不阻断答案交付。同批 051 L0.1（agent_runtime 逐调用成本 contextvar 隔离）与 L1.1（run_events 测量数组按类型放宽上限+拒绝落日志）未改任何受指纹符号。无第二执行器：count_growth=0、domain_boundary_findings=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "b497601c66426978390910a1d08c9482219d4fcf54989ccf35b371520a2195ab",
+          "after": "b3a6977845865d791a783761c721e75cbfb761071d8d0ab46dd676d8a2ef7b0f"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 L3.1 部分可信认知态（partial_verified）：StopPolicy 在既有 verified/rejected 命题拆分上输出 partial_verified（存在已验证命题子集且至少一条命题复核失败时），镜像答案的 verified/[Unverified·Reopened] 并列；仅细化粒度，不放宽任何诚实门（answered 仍要求零 findings，partial_verified 经 service 映射仍归 session partial/degraded，宪法 V）。handle_turn 的会话 facade 无条件调用新增模块级辅助函数 _annotate_answer_stop_status（条件在辅助函数内，handle_turn if 分支数保持 20 不增，宪法 X；033 分发指纹完全未变 dbc4c5f9/e13d3e1），把 stop_status 与 verified_claim_ids 暴露到 answer 供前端区分徽章（部分验证，明确非 answered）。同批 stop.py 扩 SessionStopStatus 枚举+verified_claim_ids 字段、service.py 两状态映射补 partial_verified→partial、completion_rail 校验集补 partial_verified、cards.js 双语徽章。无第二执行器：count_growth=0、domain_boundary_findings=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "b3a6977845865d791a783761c721e75cbfb761071d8d0ab46dd676d8a2ef7b0f",
+          "after": "0fa1946ef0041ff224cb88abbaf76ee15aaeabdad60763ca115f8a9478449009"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 L0.2 主循环模型调用入活账本（T021，墙钟/token 记账精度精修）：HarnessRuntime.run 的 usage sink 增计主循环 model_calls（AFTER_MODEL_CALL 计数）并经 HarnessResult.usage 暴露（~3 行），供会话层 main_loop_accounting 以 synthetic invocation-finished 链（call_mainloop_<turn>_<reentry>，kind=direct_model，capability=session.main_loop_model）走既有 budget._cost_from_event scope=invocation 摄入路径发射主循环成本——budget.py 零改动、不新建第二账本（宪法 XII）。仅 usage_available=True 时发射全 7 维已知 entry（tokens 实测/wall=latency/model_calls=计数/cpu_s/decoded_frames/storage_bytes=已知 0），tokens 不可得不发射+日志留痕、余额保持已知（绝不 unknown 毒化/伪造 0，宪法 V）。排序在 session/runtime.py run() 末尾经 _runtime_updates[budget_ledger]→service CAS runtime_update→_stop 前消费（L2.1 同机制，R+1 避 replay 冲突），不选 scope=turn 扩展（041 转移校验器 turn finished 每 turn 一条+其后禁工具事件会锁重入，且在 ledger.close 后排序无解）。handle_turn 未动（if 数 20，宪法 X，033 分发指纹未变 dbc4c5f9）；agent_runtime 受指纹符号未动；_build_agent 未变。无第二执行器：count_growth=0、domain_boundary_findings=0、unexpected_findings=0。L0.2 非降级锁功能阻塞（L0.1 已使余额已知/重入解锁），真实墙钟另由 HarnessBudget.timeout_s 强制。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "5f8774188a137fa1bb795511c9c9bf4b5996e65734422cf05f40022b3300285d",
+          "after": "c3357627bdd944365f0af42d40f41a46ac450eac306412a0b98c5a0087658b06"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "051 T019/L4 证据驱动综合（A1 诚实分层+统一综合）：handle_turn 会话契约构建段加 independent_review_available 表达式 kwarg（=fast≠strong 部署能力事实，非新增 if 分支，AST 实测 if 数仍 20，宪法 X；033 分发指纹未变 dbc4c5f9）+ reconcile 独立背书披露辅助调用。同模型部署描述类 claim 三层 supported 可 body_eligible（status=suspected），independent 层 unsupported 事实保留+强制双语显眼披露+stop independent_review_unavailable finding 保持 partial/partial_verified 绝不 answered（宪法 V 不放宽独立层事实/不宣称独立背书）；content/reasoning unsupported 照拒；异模型部署不变。B 综合泛化（空/截断/无引用触发，成本经 L0.2 synthetic invocation 入账）。另 scene_guard.probe 漂移为并发 052 D8b（max_retries 0→1 瞬时错误重试，注释明示判定失败仍放行语义不变），非 051 改动，一并评审。无第二执行器：count_growth=0、unexpected=0、boundary=0。",
+      "changes": {
+        "src/panoptes/agent/core.py:handle_turn": {
+          "before": "0fa1946ef0041ff224cb88abbaf76ee15aaeabdad60763ca115f8a9478449009",
+          "after": "b9031dc5683717ae95e6b2a4ff0f1fe240083a4899b3ec28f3ff7fdfa232bea4"
+        },
+        "src/panoptes/agent/scene_guard.py:probe": {
+          "before": "f648524591eccd4a9e11baff5bfba602351b337d38760093f81ec8862cd2e76b",
+          "after": "a25032d6fcb9d270c14b9c8a610c7f1f432409a764065fb1dc4ac75c53db3ef8"
+        }
+      }
+    },
+    {
+      "date": "2026-11-20",
+      "reason": "052 排队批（investigation-tool-reliability T014-T018/T027/T028）：_make_tools 内两处只读视觉调用 RunConfig max_retries 0→1（inspect_video_window 55s 观察 + read_frame_text 25s 单帧 OCR，均为只读幂等，单次瞬时 5xx/429 不再永久丢窗口证据；两次失败仍如实 vision_failed，重试语义由 test_llm_client 既有 4xx 不重试/5xx 重试测试背书）。同批 runtime._live_completion_evaluator 覆盖检查 fail-closed（known_rems 为空/<3 仍评估缺口，存在缺口绝不 answered，预算不足分支改双语文案要求如实声明未看区间）；service 重入墙钟 max(370, wall_s×0.85) 动态缩放（显式传参严格优先）；verify 逐 aspect 容错；core._infer_session_claim_types 模板区剥离（非 handle_turn 本体）。无第二执行器：dispatch dbc4c5f9 未变；宪法 X/V 边界见 specs/052-investigation-tool-reliability/validation.md。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "d9a417904b8097bfe725b2e100deb8f16dd9e98de607c0336fd46cabc6e22b22",
+          "after": "b48540ee56861ae29a2fab8e31abbd6d0cd05d1d120e0d690fe689e10827c8d3"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T014 超时与预算触顶累计用量保留（HarnessRuntime.run，3 处错误返回）：TimeoutError / BudgetExceeded 此前丢失 usage_sink 已累计的 input_tokens / output_tokens / model_calls，改为经纯辅助 _usage_from_sink(usage_sink) 如实传入 _finish 与 HarnessResult.usage，避免超时后遥测与成本投影归零（宪法 V/XII）。无第二执行器，handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）；count_growth=0、domain_boundary_findings=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "c3357627bdd944365f0af42d40f41a46ac450eac306412a0b98c5a0087658b06",
+          "after": "27ef338a9cb41898a3283e80a0add68ddd11c3d3b1ab733ba9f6f45f1fd02eb5"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T014–T018 剩余批次与 049/052 同批次的最终符号态（三个受指纹符号随本批落地一并更新到基线，并补齐先前遗漏的显式评审条目）：① agent_runtime.py (_make_tools)：measure_gap_window 的 CoverageCube 覆盖改挂到与 session_observations 同一 evidence.observation（obs_id），修掉「另起一条 _frame_coverage 观测」造成的 obs_id 不匹配与 failed_coverage；_perception_session_observations 同步登记 tracking；interact_attribute / reid_compare 与 measure_gap_window / detect_window 的早退分支一律记整数 pending_decoded_frames / frames（0 或 len(frames)），杜绝 BudgetLedger.balance_state 被写成 unknown；另加同会话同区间 motion_map 去重与 45s<clip_s<120s 提示词死区收口（均为只读/幂等，不新增执行器）。② harness/runtime.py (HarnessRuntime._build_agent)：inspect_video_window 在场时经 _should_disable_main_loop_thinking 关闭主循环 thinking（受 PANOPTES_AGENT_MAIN_LOOP_THINKING 控制，glm-/o1/o3/o4 跳过，网关拒绝 thinking 时进 _thinking_unsupported 记忆并重试）。③ harness/runtime.py (HarnessRuntime.run)：_usage_from_sink 在超时/预算触顶三处错误返回如实保留已累计用量（宪法 V/XII 诚实低报，不伪造 0）。无第二执行器：handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）；count_growth=0、domain_boundary_findings=0、unexpected_findings=0、wiring 8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "b48540ee56861ae29a2fab8e31abbd6d0cd05d1d120e0d690fe689e10827c8d3",
+          "after": "d6d2d89f39f0372c42060f217c57ac6db19e2c6ca784613f68c3c0b4ffdf169e"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "326c589d8f26c850b8521391a168eb358280bbd7e525b27a3ebd9b2b38699c1d",
+          "after": "036e4eba3c03c809dd0d33dc17ba012e20506299f9c4165f309c77fa1928dd46"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "27ef338a9cb41898a3283e80a0add68ddd11c3d3b1ab733ba9f6f45f1fd02eb5",
+          "after": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T019 预算账本预留与会话记忆指引显式评审更新：agent_runtime.py (_make_tools)：① eyes_budget 预留 max_iterations + 4 轮给主循环与综合调用，避免 eyes + main_loop 合计静默越过 TaskContract.budget_limits.model_calls 造成虚报 budget_limit_reached；② get_evidence 在旧任务 DB 返回 0 行且实时会话已有 observation_ids 时返回 session_observations_available / session_observation_ids 与提示引导调用 recall_observation，防止模型误判“无任何观察”后重扫全片（只读查询，不增执行器或写入路径）。dispatch 与 handle_turn 指纹未变（dbc4c5f95a060fe5）；count_growth=0、domain_boundary_findings=0。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "d6d2d89f39f0372c42060f217c57ac6db19e2c6ca784613f68c3c0b4ffdf169e",
+          "after": "0f005d11d0dba32da11d47b5ad249b2d87b32545da0f3f544d4bd0cae88c1029"
+        }
+      }
+    },
+    {
+      "date": "2026-11-21",
+      "reason": "053 T020 视觉取证域提示与 ROI 黑角漏洞收口显式评审更新：agent_runtime.py (_make_tools)：将 inspect_video_window 内联的碰撞/体育三元表达式收口为只读纯辅助 effort.visual_domain_hint(...)，透传 traffic_collision / medical_endoscopy / sports / generic 给 eyes.describe（零新增执行分支/写入路径，domain_boundary_findings=0）；配套在 eyes.py::_resolve_roi 与 eyes_tools.roi_hint 增加默认 pixel 下误传 0-1 小数 / 过小 / 全帧假放大拒止，并在 skills/medical_endoscopy 新增声明式内镜技能卡与 graph_builder._is_absence_assertion 对比从句豁免。dispatch 与 handle_turn 指纹未变（dbc4c5f95a060fe5）；count_growth=0、wiring=8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "0f005d11d0dba32da11d47b5ad249b2d87b32545da0f3f544d4bd0cae88c1029",
+          "after": "7d907498163a36ca6fe88dd89049701099bf758f60839066eb346834db346e3e"
+        }
+      }
+    },
+    {
+      "date": "2026-11-22",
+      "reason": "054 (investigation-precision-speed-scale) T001–T032 显式评审更新：严格遵守无 token 硬上限（HarnessBudget=0 / BudgetLedger=None）与 033 分发冻结（core.py:handle_turn 与 loop/dispatch.py 零改动，dispatch_fingerprint=dbc4c5f95a060fe5）。四处受指纹符号全部在既有单一 ReAct/Session 架构内重构：① agent_runtime.py (_make_tools)：注册按查询意图动态收敛工具视图 _select_active_tool_names（单视频默认 ≤14 核心只读工具）、补齐 zoom/dense 工具在单帧兜底时写入 source_frames 与 ObservationEnvelope 落库（WorkingSet 复用）、并接入单循环只读并发分段工具 scan_video_segments（复用 superpod.plan.segment_ranges 与 temporal_segments，经单一 BudgetLedger 与 041 Trace 记账）；② agent_runtime.py (_system_prompt)：<120s 短片分段全扫提示门控，避免 >=120s 长视频发生指令矛盾；③ harness/runtime.py (HarnessRuntime._build_agent)：为仅带 TaskPlanningRail 的运行挂载尾部 VisualWorkingMemoryProcessor 载具，并在 finally 注销（确保 [VisualWorkingMemory] 与 [DynamicPlanningHints] 只注末尾，不污染前缀 KV 缓存）；④ harness/runtime.py (HarnessRuntime.run)：补齐空转/重复调用预算超限防空转中断标记与异常处理，无token上限、不增第二执行器、不增状态 writer。count_growth=0、unexpected_findings=0、domain_boundary_findings=0、wiring=8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "7d907498163a36ca6fe88dd89049701099bf758f60839066eb346834db346e3e",
+          "after": "1b16b413720c67e62a143f261265c96d2dae8b9001ff69cc52b2874eb3313369"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "b73f1ce9aa64ae4d0ca26d5745c5497c160076dcb2b13ce9e108c2e62645ae56",
+          "after": "c3352bcd35bef5f725266ef14b51bcb97f78323baf68296b6e7f903356b25b5d"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "036e4eba3c03c809dd0d33dc17ba012e20506299f9c4165f309c77fa1928dd46",
+          "after": "64d4e8bf7970b88f2f3bbf6c03f3bf3ff0a000d9984ce32a5e7da3d8b4af7ea5"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "3b90c7f5a679d590099e18859f97656743196ad842d586ded643afeef4f75367",
+          "after": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1"
+        }
+      },
+      "evidence": [
+        "ruff check src tests: All checks passed!",
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py: pairs_checked=1398; missing=0",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8",
+        "tests/unit/test_*_054.py: 43 passed"
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "reason": "055 region-multisource-investigation T004 显式评审更新：run_events.py:EVENT_TYPES 加法登记 4 个区域勘查轨迹事件类型（region_scope_updated / cross_source_child_merged / region_fusion_completed / region_dossier_ready）并同步 NULL_ROUND_TYPES；SAFE_PAYLOAD_KEYS 加法登记区域载荷键（group_id/camera_id/zone/fused_event_id/alignment/merge_state 等）。仅扩展模块级常量集合，append/_safe_payload/list_events 函数 AST 未改；未新增执行引擎、run store、状态 writer 或题型/意图/关键词分支（宪法 X）。区域融合为确定性归约器（零模型调用），子勘查复用同一 InvestigationSession 内核。",
+      "changes": {
+        "src/panoptes/agent/run_events.py:EVENT_TYPES": {
+          "before": "99886f913feb92c7b3e3ff62daf820ed8b38b9e2befad253527af0f320f05f2c",
+          "after": "9c99db0fed872b06c2ef60bdd6c44a31d91461c25459d26cbe6ae998c500ed55"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: pairs_checked=1472; missing=0",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8",
+        "tests/contract/test_event_v4.py + tests/unit -k 'event_v4 or run_events or trace_event': 20 passed",
+        "tests/unit full suite: 3 failures all non-055 (test_focus_honours_requested_frame_count pre-existing 053 T020 roi_too_large; test_memory_limit_reports_honest_failure environmental sandbox wall-vs-memory timing; t175 resolved by this reviewed EVENT_TYPES baseline update)"
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "reason": "055 region-multisource-investigation US1（T009–T012）+ US5 T047 显式评审更新：platform/agent_api.py:mount_agent_api ① 跨轮继承集合化（_last_conversation_video_ids 返回完整有序集合 + context_video_ids，保留 context_video_id 单值兼容）；② statistics/monitoring/superpod 三分支 N>1 显式 capability_gap（FR-004，消除静默取首段产假完整结论）；③ 多视频区域案卷只读投影 _region_dossier_summary 接线 session/region_timeline.build_region_timeline + session/region_fusion.build_region_dossier（确定性零模型，读已落库 V35 融合事件投影计数，无产物如实 degraded）；④ _maybe_defer_chat_investigation 注释明确多视频异步经 _accept_async_chat_run 受理。均为入口/只读投影加法，未新增执行引擎/run store/状态 writer/题型意图分支；region_fusion/region_timeline 经此接线脱离 wiring_gap（可达 agent_api）。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "d3d882506eed6a3fce519fe4461a33304d6dbeb851ae98cb380fba28406470e2",
+          "after": "66f3f7500a6fd7379d42d007727bc549494682ad24047d2355c79ea65f1896a9"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: missing=0",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, region_fusion/region_timeline wiring_gap 已消解",
+        "tests/contract/test_chat_multisource.py: 5 passed（集合继承/capability_gap/单路不回归/同形404/缩窄）",
+        "tests/unit/test_region_fusion.py + tests/integration/test_region_fusion_e2e.py: 39 passed；_region_dossier_summary 冒烟双源时间线/未知对齐声明/无产物degraded/单视频与跨用户None"
+      ]
+    },
+    {
+      "date": "2026-11-23",
+      "reason": "055 US2（T016–T024）真实跨源子勘查去桩 + US1/T047 区域计数对齐 显式评审更新：① agent_runtime.py:_make_tools 内 investigate_source 重写为真实子执行（扁平 args→NextSourceRequest 适配；_make_child_investigation_provider 经同一 build_session_turn_runner/SessionRuntimeAdapter/InvestigationSession 内核跑子会话，独立 transport 防父 LoopThread 死锁，非第二执行循环；parent_graph 真实 merge_source_graph；子成本投影到父六键契约、审计字段留子账本/041 子轨迹；partial 补双语 failure_reason；缺 provider 诚实 failed_ranges 不退回 4 帧桩）；② platform/agent_api.py:mount_agent_api 区域计数并入 dossier_summary（fused_events_count/independent_corroboration_count/region_source_count/region_stale_count，键名对齐 chat.js，只并就绪字段不伪造）。修复 5 层根因：macOS 系统代理劫持 loopback→502（fixture NO_PROXY）、mock 失败注入守卫、子复用父 HarnessRuntime 死锁、子成本审计键撞父六键校验、partial 缺双语原因。core.handle_turn/loop.dispatch/intent_rules 未动。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "1b16b413720c67e62a143f261265c96d2dae8b9001ff69cc52b2874eb3313369",
+          "after": "22bdef057c3149aeb45f324f85d4c9019d0b56c357b36cd5b0815e921e0b971c"
+        },
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "66f3f7500a6fd7379d42d007727bc549494682ad24047d2355c79ea65f1896a9",
+          "after": "b3096e87a8584843d15849ced817bbc4c315828ccfc281cbb2b1983c5301c8a7"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5（core.handle_turn/loop.dispatch/intent_rules git 验证未动）",
+        "scripts/check_i18n.py --check: missing=0（695 keys）",
+        "tests/contract/test_investigate_source_real.py: 9 passed；tests/integration/test_cross_source_child.py: 1 passed（041 父子/root 链接、子真实 inspect_video_window 轨迹、父图轮末并轨含 B 路观察、子命题非 confirmed/body_eligible=False、子账本独立）",
+        "tests/unit -k 'session or multisource or subagent': 1385 passed, 4 failed 均预存零归因（架构 WORKTREE 指纹漂移经本评审消解 + memory_limit macOS RLIMIT_AS 环境性）",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 US6（T050/T051/T054/T055/T056）跨源候选+记忆会话工具 + US3（T025–T030）有界并行+案卷自动融合 显式评审更新：① agent_runtime.py:_make_tools 内 reid_compare 扩跨源模式（传 appearances 复用 camera_topology.reid_candidates，恒 candidate_only/identity_claim=False/calibrated=False，缺向量 skipped、拓扑 rejected excluded、双收窄 dropped_sources；原单路裁片路径逐字保留）+ 新增 memory_recall 会话工具（调 memory_recall.recall 携带真实 index_version 代际门 fail-closed + not_withdrawn_sql 撤回过滤 + 双收窄 + 出处 investigation_id）；harness/specs.py 加 memory_recall ToolSpec（zero_token/idempotent/write=False）+ ROLE_TOOLS assistant；② memory_withdraw.withdraw_and_propagate 第三路 mark_fused_events_for_record（按引用扫描融合事件→mark_fused_events_stale，仅 stale+version 不改写历史审计）；③ US3 investigation.py A4 串行 for-each→asyncio.Semaphore(max_parallel_children) 有界 gather（同一 run_child 内核，serial_fallback 诚实降级）+ 失败隔离 + 排队审计 + 每源 effort 分桶投影 + 成本双账 + compose_dossier 后自动 fuse_region_events 落 V35 + region_dossier 加法字段；effort.py project_region_effort 纯投影（表值零改）；frame_cache child_fingerprint/lookup_declaration；config region_queue_projection（默认语义不变）。新能力均以工具/策略进入，core.handle_turn/loop.dispatch/intent_rules 未动。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "22bdef057c3149aeb45f324f85d4c9019d0b56c357b36cd5b0815e921e0b971c",
+          "after": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5（不变）",
+        "scripts/check_i18n.py --check: missing=0（697 keys）",
+        "tests/unit/test_region_parallel_budget.py: 20 passed；tests/unit/test_reid_candidate.py: 7 passed；tests/contract/test_memory_recall_tool.py: 12 passed",
+        "tests/unit -k 'investigation or dossier or effort': 53 passed 零回归；-k 'memory or reid or camera_topology': 177 passed（1 环境性 memory_limit 预存）",
+        "scripts/eval_region_baseline.py --help exit 0；真实预跑 BLOCKED exit 2（sources_lt_4，real_model_run=false/quality_conclusion=null 无伪造）",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=0, unexpected_findings=0, wiring 8/8"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 region-multisource-investigation 子勘查接线 + Video Arts 品牌展示名显式评审更新：① agent_runtime.py (PanoptesAgentRuntime.run, _system_prompt)：注册 _make_child_investigation_provider，investigate_source 的子勘查复用同一 InvestigationSession 内核（显式禁止复用 multi_video.runtime_child_runner 的 plain ReAct 旁路），父 ReAct 在共享循环线程同步执行、子会话独立 transport/预算（budget_override）与深度上限，区域融合为确定性归约器（零模型调用）；② harness/runtime.py (HarnessRuntime._build_agent)：AgentCard 默认 name/description 由 'Panoptes {role}' 改为 'Video Arts {role}'（仅品牌展示字符串常量）。未新增执行引擎、run store、状态 writer 或题型/意图/关键词分支（宪法 X）：count_growth=0、unexpected_findings=0、wiring 8/8；core.handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "984de84641827674e20da86b2c4360e08352838e5ab55302586d4e137dbe7c7a",
+          "after": "889745b039b59d0360e63bd09b5ba814083ad9dc4acec84ad9158d3475a97ca5"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "c3352bcd35bef5f725266ef14b51bcb97f78323baf68296b6e7f903356b25b5d",
+          "after": "67f45fe86b5d5d573be0ed9e7be2bc8f0072cb8776ac46bff99c4748184aab40"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "64d4e8bf7970b88f2f3bbf6c03f3bf3ff0a000d9984ce32a5e7da3d8b4af7ea5",
+          "after": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44"
+        }
+      },
+      "evidence": [
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5（不变）",
+        "scripts/check_i18n.py --check: missing=0（697 keys）",
+        "scripts/check-secrets.sh: 0 命中（test_parallel_verifier_054 topk→top_k 函数名误报修复）",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: count_growth=[], unexpected_findings=[], wiring 8/8",
+        "tests/unit: 055 相关全绿；仅 2 项预存/环境性失败（test_focus_honours_requested_frame_count=053 T020 roi_too_large 预存；test_memory_limit_reports_honest_failure=沙箱墙钟-vs-内存计时环境性）；repository_baseline 断言于提交后转绿"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 T066 区域案卷投影接线统一（并发会话工作，lead 代为显式评审收口）：把 mount_agent_api 内联的 region_dossier_summary 合并抽成模块级 _apply_region_summary 辅助，并在 _finish_async_video_turn 异步路径同样调用（修复异步缺区域投影接线）。纯重构+加法接线，只并就绪字段不伪造；未新增执行引擎/run store/状态 writer/题型分支。count_growth=0、unexpected_findings=0、wiring 8/8；core.handle_turn 与 033 dispatch 指纹未变（dbc4c5f95a060fe5）。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "b3096e87a8584843d15849ced817bbc4c315828ccfc281cbb2b1983c5301c8a7",
+          "after": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE --json: count_growth=[], unexpected_findings=[]",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "重构为同步/异步同口径区域投影，_region_dossier_summary 只读投影不变"
+      ]
+    },
+    {
+      "date": "2026-11-24",
+      "reason": "055 T067/T070/T071 修复轮（lead 显式评审 fork fix-wrapup-coverage）：PanoptesAgentRuntime.run 尾部加截断类失败证据驱动综合兜底（_maybe_synthesize_truncated：仅 budget_exceeded/timeout/iteration 触顶且有真实 succeeded 观察+网关时综合，成功升级 ok=True 交付已采证据，失败/无观察/无网关维持 ok=False+原因码诚实降级）、失败 Reply token 记账（_reply_usage 优先 result.usage 回退 scope.cost_entries）、多视频逐源覆盖（_per_source_coverage，单视频形状不变）。条件全封装模块级助手、run 主体无条件调用（宪法 X）；未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变。真实网关综合质量待复跑。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "889745b039b59d0360e63bd09b5ba814083ad9dc4acec84ad9158d3475a97ca5",
+          "after": "76cde8b4907a8a69ae29ae3ca758c9bce3a8697e9c78f428f90d73fd3fefea14"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=0",
+        "scripts/dispatch_fingerprint.py --check: dbc4c5f95a060fe5 不变",
+        "tests/unit/test_wrapup_synthesis_055.py 16 绿 + 119 回归绿（全 mock）"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "058 P0-A 触顶诚实降级显式评审：harness/runtime.py (HarnessRuntime.run) 迭代触顶/SDK result_type=error 时不再拿 usage_sink.last_content（可能是带工具调用的中间前导语）覆盖成 ok=True 成功终答（旧行为泄漏内部重试话术、抹掉触顶信号），改为诚实 raise BudgetExceeded(iterations/incomplete)→ok=False，前导语仅作降级文本进 error；空正文恢复分支保留。纯内部失败语义修正，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "50e095ac3e3b8a652b61447f71b02518d6919790b705dee1ac9f5031dcc728c1",
+          "after": "133e089dce1da10cb88c1b8f974d02cf442a360b95a58f48947a96f65b4d7491"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=0",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "scripts/check_i18n.py --check: missing=0（720 keys）",
+        "bash scripts/check-secrets.sh: 0 命中",
+        "tests/unit/test_p0_rejection_chain_058.py 5 绿 + test_wrapup_synthesis_055.py 16 绿 + harness/policy/budget/react 31 绿",
+        "2 项预存/环境性失败零归因本变更（test_focus_honours_requested_frame_count roi_too_large；test_memory_limit_reports_honest_failure 沙箱计时）"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "lead 聚合指纹同步（056 上云加固收口测试）：055 wrapup_synthesis 与 058 P0-A 触顶诚实降级两处受指纹符号变化已各自显式评审（见上一条），count_growth=0、wiring 8/8、dispatch dbc4c5f95a060fe5 不变；本条仅把 combined_fingerprint 聚合值同步到提交树 HEAD 重算值（d02b5a57→b1210081），使 test_repository_baseline_is_real_and_default_gate_passes 的提交树严格相等断言通过。未改任何个别符号指纹、未新增执行引擎/run store/状态 writer/题型分支。",
+      "changes": {},
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree HEAD: OK count_growth=0 wiring 8/8",
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "HEAD 重算 combined_fingerprint=b121008147641c5223b2cdcd362fbe65e18e6129fae2162695ffc84a86a30f83"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "058 P0-B 视觉工具参数面显式评审：agent_runtime.py (_make_tools) ① inspect_video_window 加 video_id（_owned_video 租户解析，多视频不再静默读第一路）+ 接受提示词所教 layout/adaptive_dedup 作显式覆盖（根治 additionalProperties:false 拒绝×35），体内 10 处 eyes_video 引用改 target_video；② read_frame_text 真正按 video_id 取片（旧接参却静默读 eyes_video）；③ scan_video_segments 对真实视觉段发射 session_observations（旧只回 segments 文本→041 observation_ids=[]→claims=0）。纯参数面/观察发射加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、wiring 8/8。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "14fb6ee8a2fcec3945645fbaf5affbcc76d7bc9d98187ecaa2df8c5e32658ad2",
+          "after": "80f9cdfba70662b8a4a9b1c281b2b7681cc3776de11e03bf3f04c66d7eaa858c"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=[]、unexpected_findings=[]",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "ruff check src/panoptes/agent/agent_runtime.py: All checks passed；import OK",
+        "tests/unit/test_eyes_tools + test_stratified_context_kv + 055 多视频 + contract test_chat_multisource: 78 绿"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "058 P0-D A4 子勘查切合规会话执行器显式评审：platform/agent_api.py (mount_agent_api) _multi_child_runner 从 legacy multi_video.runtime_child_runner（plain ReAct 绕过 VWM→1M token 400 崩溃）切到 multi_video.session_child_runner，复用 T018 模块级 _make_child_investigation_provider（同一 InvestigationSession 内核 + VWM 折叠 + 成本隔离 + 独立 transport），与聊天 investigate_source 同一路径；新增 child_view_from_session_result 从 observation_envelopes 重建覆盖图并复用 child_view_from_reply/_claim/_detector_measurement（不造第二套转换）。纯接线切换+加法转换，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、wiring 8/8。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "6f24af94edb1aa14962ae52a6a17f90b9d0707a167391b922f4675bbd1505625",
+          "after": "9cd4d86d5539477e15e00b9622dc5522941ef9cc43d198cfca9c99434affa0c8"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: 仅此一处受指纹符号变化，count_growth=[]、unexpected_findings=[]",
+        "scripts/dispatch_fingerprint.py --check: OK dbc4c5f95a060fe5（不变）",
+        "ruff check multi_video.py + agent_api.py: All checks passed；import OK",
+        "tests/unit/test_p0d_session_child_058.py 4 绿（适配器复用合规 provider 不走 legacy runtime.run + 覆盖图/claim 重建 + failed/exception 诚实）"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "DSH 式具体模型选择显式评审：platform/agent_api.py (mount_agent_api) 的 agent_chat 入口新增 body.model 解析（normalize_model_id 校验，非法 422）并经 modelconfig.set_model_override 发布请求级 contextvar（与既有 capabilities contextvar 同模式），本轮对话/取证/ReAct/异步后台轮次统一消费；纯输入解析+上下文发布加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0。",
+      "changes": {
+        "src/panoptes/platform/agent_api.py:mount_agent_api": {
+          "before": "9cd4d86d5539477e15e00b9622dc5522941ef9cc43d198cfca9c99434affa0c8",
+          "after": "1fb85d37372acfd9f43b9032ed40c86f45394db2302c563383e3329796e46c6d"
+        }
+      }
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "060 模型参数兼容与诚实收尾显式评审：harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run) 新增 temperature 兼容探测——_temperature_unsupported 学习集 + _mentions_temperature_error + _main_loop_temperature（learned 模型返回 None 不发送）；run() 的 except 兼容重试分支从仅 thinking 扩为 thinking|temperature（仍限 attempt==1 且 model_calls==0，即首次调用即被参数拒绝、尚无成功模型调用，绝不静默改参数重跑已取证轮次）；_should_disable_main_loop_thinking 增 MiniMax 先验（网关 2013 实证强制 adaptive thinking）。动机：2026-11-25 用户实测 kimi-k3.1-pro 三轮秒失败（run_2745ab514fd54960/run_1517a54c1a810d9f/run_a9fb95e7c3791342，400 Parameter temperature not supported for kimi-k3）。纯参数兼容加法，未新增执行引擎/run store/状态 writer/题型分支；core.handle_turn 与 033 dispatch dbc4c5f95a060fe5 未变；count_growth=0、unexpected_findings=0、domain_boundary_findings=0。同批 session/runtime.py 兜底按轮收窄与 llm/client.py thinking-only 判失败不在受指纹符号内。其余 WORKTREE 漂移（agent_runtime._make_tools/_system_prompt、run_events.EVENT_TYPES）属 058/059 在途工作，不由本评审覆盖。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "3218108599883aa9008bae4eed79ed79d2eb0c48357e1fdd110c654ffab0db44",
+          "after": "d951de1aa46ca603b2e286daa91654e66453e3e9c241361ee54abc20edf68e18"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "133e089dce1da10cb88c1b8f974d02cf442a360b95a58f48947a96f65b4d7491",
+          "after": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378"
+        }
+      }
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "059-video-inspection-primitives 全量落地显式评审：仅更新 2 个 agent_runtime.py 符号，同时保持 run_events.py:append 原文 AST（5fcd406a...）零漂移以严格遵守 legacy-execution-baseline 契约：(1) agent_runtime.py:_make_tools 新增 inspect_video_window/measure_gap_window 059 侦查原语参数（frame_step/order/enhance/bookmark_id/roi_keyframes/anchor_t/artifact_meta）、注册 measure_geometry_window/mark_moment/segment_context 工具、将 scan_video_segments 切到 LocalResourcePool 有界工作窃取、将 archive_evidence_keyframe 接入 mark_moment，并统一通过 legacy EVENT_TYPES（observation_recorded / investigation_step_completed）+ payload.event_type（SAFE_PAYLOAD_KEYS）发射 059 书签/分段/暗房事件；(2) agent_runtime.py:_system_prompt 补充纯声明式坐标约定（target_handle 优先、xywh/xyxy 明确）与暗房/倒放非真值防越级卡片，严格零顺序 SOP。未改动 core.handle_turn，033 dispatch dbc4c5f95a060fe5 不变，count_growth=0、unexpected_findings=0、wiring_gap=0。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "80f9cdfba70662b8a4a9b1c281b2b7681cc3776de11e03bf3f04c66d7eaa858c",
+          "after": "6df9b181e79f472428e419a3644b5d609c0732987d3f1af5612f9b41e3a5f6a9"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "67f45fe86b5d5d573be0ed9e7be2bc8f0072cb8776ac46bff99c4748184aab40",
+          "after": "e33d763ef48bd6a7fa971ffa9838fd97114fa86c9a9b1c17697e8e5fe714daaa"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK legacy-no-growth+reviewed-fingerprints",
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: missing=0",
+        "scripts/check-secrets.sh: 0 matches"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "061-multisource-tool-context-closure 多视频工具作用域、跨源 ReID、非几何分片配额、VWM 公平配额与跨轮 KV-Cache 静态前缀分离显式评审：(1) agent_runtime.py:_make_tools 修复 refer_window/interact_attribute/segment_mask/read_frame_text 硬编码首视频漏洞并隔离 OCR 临时文件，扩展 reid_compare 跨源句柄/轨道裁片比对（恒 candidate_only=True），记录 scope.context['video_durations']，并为 investigate_source 传入非几何 shard_count（此外 _extract_track_crops/_resolve_handle_arg 支持跨源所有权校验）；(2) agent_runtime.py:_system_prompt 增纯声明式规则 16（多视频协同与显式 video_id 边界，零顺序配方/零领域词）并新增 include_dynamic_context 开关，与 PanoptesAgentRuntime._prepare / run 共同将跨轮可变上下文与历史块迁至尾部 [RuntimeDynamicContext]；(3) harness/runtime.py (HarnessRuntime._build_agent & HarnessRuntime.run) 把 req.dynamic_context 投递至尾部 VWM 处理器或有效 tail 上下文，保持 messages[0] SHA-256 跨轮不变。未改动 core.handle_turn，033 dispatch dbc4c5f95a060fe5 不变，count_growth=[]、domain_boundary_findings=[]、wiring_gap=0。",
+      "changes": {
+        "src/panoptes/agent/agent_runtime.py:PanoptesAgentRuntime.run": {
+          "before": "76cde8b4907a8a69ae29ae3ca758c9bce3a8697e9c78f428f90d73fd3fefea14",
+          "after": "4ba0d05127f7c70e73f1d652c9f9259254b16b1482b20560113587cc615991e9"
+        },
+        "src/panoptes/agent/agent_runtime.py:_make_tools": {
+          "before": "6df9b181e79f472428e419a3644b5d609c0732987d3f1af5612f9b41e3a5f6a9",
+          "after": "b1485173914e57c03389a181cf993565bc231746e345eabdb8453f8cb02453fe"
+        },
+        "src/panoptes/agent/agent_runtime.py:_system_prompt": {
+          "before": "e33d763ef48bd6a7fa971ffa9838fd97114fa86c9a9b1c17697e8e5fe714daaa",
+          "after": "bf36c88007479ac766747d976031446c48171afacf963a4bf48c63a9ebeb5f86"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "d951de1aa46ca603b2e286daa91654e66453e3e9c241361ee54abc20edf68e18",
+          "after": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729"
+        },
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "f60abb547302f976fec6d1c6c67f683c347c50294010f3f6c08079fba96a2378",
+          "after": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683"
+        }
+      },
+      "evidence": [
+        "scripts/check_session_architecture.py --check --tree WORKTREE: OK legacy-no-growth+reviewed-fingerprints",
+        "scripts/dispatch_fingerprint.py --check: OK dispatch baseline dbc4c5f95a060fe5",
+        "scripts/check_i18n.py --check: missing=0",
+        "scripts/check-secrets.sh: 0 matches"
+      ]
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "060 第二轮容器实测跟进评审：HarnessRuntime._build_agent 的 temperature/thinking 发送策略抽为 _configure_model_sampling 助手并对 learned 模型**显式赋 None**。动机：首轮修复跳过赋值导致 SDK 落回默认 temperature=0.95，kimi-k3 同样 400 拒绝（run_ad61bb8d2c31a066 实测）；SDK base_model_client._build_request_params 仅在值为 None 时省略参数（已读源码确认）。纯参数发送策略，无新执行器/分支；run() 未变；dispatch dbc4c5f9 不变；count_growth=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime._build_agent": {
+          "before": "0d8e0ab32b8d00586d4d709683ac676afff82330e728385326fc3ed77881c729",
+          "after": "32982e58a504a965569d1b14a1d88ee8afbefdb36e58595a3903250ab4a7d55f"
+        }
+      }
+    },
+    {
+      "date": "2026-11-25",
+      "reason": "060 第三轮容器实测跟进评审：HarnessRuntime.run 兼容重试扩至 top_p（kimi-k3 继 temperature 后拒 top_p=0.1，run_b30506de74e5ff8f 实测）；重试上限 2→3 次尝试（采样+thinking 各学习一次，每类参数至多学一次、仅 model_calls==0 时生效，绝不无限循环或已取证后重跑）。_configure_model_sampling 对 learned 模型同时显式 temperature=None/top_p=None。纯参数兼容，无新执行器/分支；dispatch dbc4c5f9 不变；count_growth=0。",
+      "changes": {
+        "src/panoptes/agent/harness/runtime.py:HarnessRuntime.run": {
+          "before": "b0de824e18c35858f5d5c7ff9417920e616766709c0adb8fcd7b45ef6a3a1683",
+          "after": "3cdf83b982e406c7510105aff6dc0f0e11e230b17639949d323bd71ce76caa3c"
+        }
+      }
+    }
+  ]
+}

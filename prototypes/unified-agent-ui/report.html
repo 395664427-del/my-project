@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>路口追尾事故调查报告 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="reports">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="context-bar">
+      <div class="crumbs">
+        <a href="reports.html">报告库</a><span class="sep">/</span>
+        <span class="now">路口追尾事故调查报告</span>
+      </div>
+      <span class="pill blue">回答 v2 固定</span>
+      <span class="spacer"></span>
+      <div class="actions">
+        <button class="btn ghost sm">导出证据包</button>
+        <a class="btn primary sm" href="workbench.html">继续勘查此 run</a>
+      </div>
+    </div>
+
+    <div class="prov-strip">
+      <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+      来源 <span class="mono-chip">inv_e25b1e64</span> · 回答 v2 · 模型档案 deepseek-v4-flash ·
+      提示词 v-track@1.1 / v-gap@1.1 / v-adjudicate@1.0 · 生成于今天 11:50 ·
+      <a class="seek" href="workbench.html">查看完整 Agent 轨迹 ↗</a>
+    </div>
+
+    <div class="report-paper">
+      <h1 style="margin:0;font-size:22px;letter-spacing:-.02em;color:var(--brand-ink);">路口追尾事故调查报告</h1>
+      <p class="meta-line">
+        视频 jilin_tonghua_rear_end.mp4 · 42.58s · 1280×720 · 24fps · 场景 road_traffic ·
+        覆盖：细看 46% / 仅索引 30% / 未查看 24% · 双语版本 zh / en
+      </p>
+
+      <h2>一、结论摘要</h2>
+      <p>
+        <strong>确认 2 处追尾接触（4.33s、17.5s），疑似 1 处（21.4s，复核中）。</strong>
+        灰色轿车从后方接近并追尾前方白色 MPV，接触后两车停止，白色 MPV 出现偏航与减速。
+        接触时刻以 ROI 精看与像素间隙测量为主判据；连续观察仅作上下文。
+        未查看时段（24.0–42.6s）不给出任何肯定或否定结论。
+      </p>
+
+      <h2>二、事件清单</h2>
+      <table class="ev-table">
+        <thead><tr><th>时刻</th><th>事件</th><th>裁决</th><th>判据</th><th>证据</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="num">4.33s</td><td>car#1 – car#8 追尾接触</td>
+            <td><span class="verdict confirmed">✓ 确认</span></td>
+            <td>gap 0.0px · 接触 1.75s · 精看 + 测量一致</td>
+            <td><a class="seek" href="workbench.html">[1] [2] 定位</a></td>
+          </tr>
+          <tr>
+            <td class="num">17.5s</td><td>第二次接触，两车停止</td>
+            <td><span class="verdict confirmed">✓ 确认</span></td>
+            <td>接触后偏航 + 减速 · 双证据</td>
+            <td><a class="seek" href="workbench.html">[3] 定位</a></td>
+          </tr>
+          <tr>
+            <td class="num">21.4s</td><td>疑似第三处接触</td>
+            <td><span class="verdict suspected">疑似</span></td>
+            <td>口径冲突（见下）· 待独立复核</td>
+            <td><a class="seek" href="workbench.html">[4] 定位</a></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>三、口径冲突说明（以精看为准）</h2>
+      <div class="conflict-note">
+        21.4s 处：连续观察（粗看档，宽幅俯拍）原文判「未见接触 / 未贴合」；ROI 精看（放大）与
+        L4 最小间隙测量（≈0px）判接触。两者冲突时<strong>以精看为准</strong>，粗看原文保留供核对：
+        「两车在画面中看似分开，但放大后保险杠区域存在贴合」。粗看档的分辨率与帧密度是其物理上限，
+        不构成否定证据。
+      </div>
+
+      <h2>四、证据画廊</h2>
+      <div class="g2" style="gap:12px;">
+        <div class="ev-thumb">
+          <img src="assets/traffic-contact.jpg" alt="4.33s 接触帧" style="aspect-ratio:16/10;">
+          <div class="cap"><span>4.33s · zoom 精看 · CONTACT</span><span>观察</span></div>
+        </div>
+        <div class="ev-thumb">
+          <img src="assets/traffic-21s.jpg" alt="21.4s 帧" style="aspect-ratio:16/10;">
+          <div class="cap"><span>21.4s · dense_frames 4fps</span><span>观察</span></div>
+        </div>
+      </div>
+
+      <h2>五、已知局限</h2>
+      <ul>
+        <li>未查看 24.0–42.6s（18.6s）：该时段无任何结论；追问可补看。</li>
+        <li>像素间隙未标定，遮挡时也会读 0 —— 0px 不是碰撞的充分条件，需与精看一致才确认。</li>
+        <li>检测器为 COCO 6 类兜底（van / e-bike / rider 不可区分），车型描述以视觉观察为准。</li>
+        <li>本报告为单段视频定性结果，无 GT，不构成召回率 / 准确率结论。</li>
+      </ul>
+
+      <h2>六、派生产物</h2>
+      <div class="artifact-chips">
+        <span class="artifact-chip">AR 标注视频 · 8.2s 渲染</span>
+        <span class="artifact-chip">证据包 · 14 帧 + 测量 JSON</span>
+        <span class="artifact-chip">关键帧大图 ×3</span>
+        <span class="artifact-chip">事件 CSV</span>
+        <span class="artifact-chip">English 版本</span>
+      </div>
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

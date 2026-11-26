@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/006-eval-and-scenario-packs/contracts/scenario-pack.v2.schema.json",
+  "title": "Panoptes 场景包 v2（领域参数 + 通用原语）",
+  "type": "object",
+  "required": [
+    "id", "version", "status", "extends", "name_zh", "name_en",
+    "description_zh", "description_en", "event_types", "primitives",
+    "free_signals", "prompts", "measure_criteria", "thresholds",
+    "gt_ref", "domain_terms_zh", "domain_terms_en"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$" },
+    "status": { "enum": ["draft", "pilot", "evaluated", "unevaluated", "deprecated"] },
+    "extends": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z][a-z0-9_-]*@[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+    },
+    "name_zh": { "type": "string", "minLength": 1 },
+    "name_en": { "type": "string", "minLength": 1 },
+    "description_zh": { "type": "string", "minLength": 1 },
+    "description_en": { "type": "string", "minLength": 1 },
+    "event_types": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/EventTypeSpec" }
+    },
+    "primitives": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["contact", "fall", "stationary", "intrusion", "direction",
+                 "density", "object_appearance", "fire_water", "occlusion_change"]
+      }
+    },
+    "free_signals": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/FreeSignalSpec" }
+    },
+    "prompts": {
+      "type": "object",
+      "required": ["P1", "P2"],
+      "additionalProperties": true,
+      "properties": {
+        "P1": { "$ref": "#/$defs/PromptRef" },
+        "P2": { "$ref": "#/$defs/PromptRef" },
+        "P3": { "$ref": "#/$defs/PromptRef" },
+        "P4": { "$ref": "#/$defs/PromptRef" }
+      }
+    },
+    "measure_criteria": { "$ref": "#/$defs/MeasureCriteria" },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    },
+    "gt_ref": { "type": ["string", "null"] },
+    "domain_terms_zh": { "type": "array", "items": { "type": "string" } },
+    "domain_terms_en": { "type": "array", "items": { "type": "string" } },
+    "anchor_terms": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "changelog": { "type": "string" }
+  },
+  "$defs": {
+    "EventTypeSpec": {
+      "type": "object",
+      "required": ["id", "primitive", "name_zh", "name_en", "guidance_zh",
+                   "guidance_en", "label", "severity", "l0_signals",
+                   "l4_criteria", "prompt_ref"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "primitive": {
+          "enum": ["contact", "fall", "stationary", "intrusion", "direction",
+                   "density", "object_appearance", "fire_water", "occlusion_change"]
+        },
+        "name_zh": { "type": "string", "minLength": 1 },
+        "name_en": { "type": "string", "minLength": 1 },
+        "guidance_zh": { "type": "string", "minLength": 1 },
+        "guidance_en": { "type": "string", "minLength": 1 },
+        "label": { "enum": ["event", "near_miss"] },
+        "severity": { "enum": ["high", "medium", "low"] },
+        "l0_signals": { "type": "array", "items": { "type": "string" } },
+        "l4_criteria": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "测量判据键；暂缺时写 '待建'，不得留空"
+        },
+        "prompt_ref": { "$ref": "#/$defs/PromptRef" }
+      }
+    },
+    "PromptRef": {
+      "type": "object",
+      "required": ["id", "primitive", "domain_injection"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^v-[a-z0-9-]+@[0-9]+\\.[0-9]+$" },
+        "primitive": {
+          "enum": ["contact", "fall", "stationary", "intrusion", "direction",
+                   "density", "object_appearance", "fire_water", "occlusion_change"]
+        },
+        "domain_injection": { "type": "boolean" }
+      }
+    },
+    "FreeSignalSpec": {
+      "type": "object",
+      "required": ["id", "kind", "description_zh", "description_en"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "kind": { "enum": ["frame_diff", "motion_stat", "rule", "measure"] },
+        "description_zh": { "type": "string", "minLength": 1 },
+        "description_en": { "type": "string", "minLength": 1 },
+        "enabled": { "type": "boolean" },
+        "params": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "MeasureCriteria": {
+      "type": "object",
+      "required": ["gap_zero_tol", "impact_k", "impact_min_delta", "shrink_ratio"],
+      "additionalProperties": false,
+      "properties": {
+        "gap_zero_tol": { "type": "number", "minimum": 0 },
+        "impact_k": { "type": "number", "exclusiveMinimum": 0 },
+        "impact_min_delta": { "type": "number", "minimum": 0 },
+        "shrink_ratio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

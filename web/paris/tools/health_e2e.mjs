@@ -1,0 +1,17 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1920,height:1080}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error')||m.text().includes('Content Security'))errs.push(m.text().slice(0,160));});
+await page.goto('http://127.0.0.1:18898/web/paris/?v=audio11',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(10000);
+const base=await page.evaluate(()=>({using:window.__PARIS__?.scene?.getStats?.().usingGlb,size:window.__glbSize,overlays:[...document.querySelectorAll('.cam-ov')].filter(n=>!n.classList.contains('is-hidden')).length,cam:window.__PARIS__?.scene?.camera?.position?.toArray(),audio:window.__PARIS__?.runtime?.audio?.state?.(),errors:window.__PARIS__?.getState?.().errors}));
+await page.mouse.click(900,600);
+await page.keyboard.down('w'); await page.waitForTimeout(700); await page.keyboard.up('w');
+const moved=await page.evaluate(()=>window.__PARIS__.scene.camera.position.toArray());
+await page.fill('#cmdInput','调度警力'); await page.press('#cmdInput','Enter'); await page.waitForTimeout(5000);
+const ack=await page.evaluate(()=>({audio:window.__PARIS__.runtime.audio.state(),msgs:[...document.querySelectorAll('#agentList .msg')].slice(-3).map(n=>({src:n.querySelector('.src-chip')?.textContent,text:n.querySelector('.msg-body')?.innerText.slice(0,80)}))}));
+await page.fill('#cmdInput','现在广场什么情况？'); await page.press('#cmdInput','Enter'); await page.waitForTimeout(9000);
+const chat=await page.evaluate(()=>({model:[...document.querySelectorAll('#agentList .msg')].filter(n=>n.querySelector('.src-chip')?.textContent.includes('DeepSeek')).slice(-1).map(n=>n.querySelector('.msg-body')?.innerText.slice(0,240)),audio:window.__PARIS__.runtime.audio.state()}));
+console.log(JSON.stringify({base,moved,ack,chat,errs:errs.slice(0,6)},null,1).slice(0,3000));
+await page.screenshot({path:'/tmp/health_e2e.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

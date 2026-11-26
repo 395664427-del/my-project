@@ -1,0 +1,12 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const reqs=[],logs=[];page.on('response',r=>{if(/\/audio\/.*\.(mp3|mp4)(\?|$)/.test(r.url()))reqs.push([r.status(),r.url().split('/').slice(-1)[0]]);});page.on('console',m=>{if(/\[sfx\]|\[ambience\]|error|Failed/i.test(m.text()))logs.push(m.text().slice(0,180));});
+await page.goto('http://127.0.0.1:18898/web/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000}); await page.waitForTimeout(6000); await page.mouse.click(700,500);
+const before=await page.evaluate(()=>({state:window.__PARIS__.runtime.audio.state()}));
+await page.evaluate(()=>{const a=window.__PARIS__.runtime.audio;a.setAmbience('riot');a.playSfx('glass',{volume:0.8});a.startChaos();});
+await page.waitForTimeout(9000);
+const after=await page.evaluate(()=>({state:window.__PARIS__.runtime.audio.state(),seg:window.__PARIS__.agent?.getState?.().segmentId}));
+console.log('BEFORE',JSON.stringify(before)); console.log('AFTER',JSON.stringify(after)); console.log('REQS',reqs.slice(-12)); console.log('LOGS',logs.slice(-8));
+await page.screenshot({path:'/tmp/chaos_test.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

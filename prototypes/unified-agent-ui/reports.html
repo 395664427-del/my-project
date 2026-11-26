@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>报告库 · 统一 Agent 界面原型</title>
+<link rel="stylesheet" href="../../web/app/tokens.css">
+<link rel="stylesheet" href="../../web/app/app.css">
+<link rel="stylesheet" href="../../web/app/proto.css">
+<link rel="stylesheet" href="../../web/app/harmony.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-nav="reports">
+<header class="topbar" id="topbar"></header>
+<div class="app-shell">
+  <nav class="side-nav" id="sidenav"></nav>
+  <main class="main">
+
+    <div class="page-head">
+      <h1>报告库</h1>
+      <span class="sub">报告固定到回答版本 · 与 run 同源可追溯 · 历史报告只读兼容</span>
+    </div>
+
+    <div class="filter-bar">
+      <div class="seg" data-filter="rp-kind">
+        <button class="on" data-val="all">全部</button><button data-val="agent">调查报告</button><button data-val="stats">统计台账</button>
+        <button data-val="zone">巡检记录</button><button data-val="film">电影索引</button><button data-val="legacy">历史报告</button>
+      </div>
+      <span class="grow"></span>
+      <span class="hint num" id="reports-count">7 份报告</span>
+      <input class="filter-search" placeholder="检索报告标题 / 来源 run">
+    </div>
+
+    <div class="card">
+      <table class="run-table">
+        <thead>
+          <tr><th>报告</th><th>来源运行</th><th>类型</th><th>语言</th><th>版本</th><th>生成时间</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr data-kind="agent" onclick="location.href='report.html'">
+            <td><div class="r-title">路口追尾事故调查报告</div></td>
+            <td><span class="mono-chip">inv_e25b1e64</span></td>
+            <td><span class="type-chip agent">调查报告</span></td>
+            <td>zh + en</td><td class="num">v2</td><td class="num">今天 11:50</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">阅读</a></span></td>
+          </tr>
+          <tr data-kind="agent" onclick="location.href='report.html'">
+            <td><div class="r-title">站台拥挤与乘降分析</div></td>
+            <td><span class="mono-chip">inv_db7e6160</span></td>
+            <td><span class="type-chip agent">调查报告</span></td>
+            <td>zh + en</td><td class="num">v1</td><td class="num">今天 10:02</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">阅读</a></span></td>
+          </tr>
+          <tr data-kind="stats" onclick="location.href='report.html'">
+            <td><div class="r-title">道口交通流台账（371 / 132）</div></td>
+            <td><span class="mono-chip">run_a3f2c8d1</span> <span class="mono-chip">task_8f3a2b9c</span></td>
+            <td><span class="type-chip job">统计台账</span></td>
+            <td>zh + en</td><td class="num">v1</td><td class="num">昨天 16:25</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">阅读</a></span></td>
+          </tr>
+          <tr data-kind="zone" onclick="location.href='report.html'">
+            <td><div class="r-title">铁路轨道侵入巡检记录</div></td>
+            <td><span class="mono-chip">run_b7e9d0c3</span> <span class="mono-chip">task_2c91f4a8</span></td>
+            <td><span class="type-chip job">巡检记录</span></td>
+            <td>zh + en</td><td class="num">v1</td><td class="num">昨天 14:07</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">阅读</a></span></td>
+          </tr>
+          <tr data-kind="film" onclick="location.href='report.html'">
+            <td><div class="r-title">小城之春 (1948) 叙事索引</div></td>
+            <td><span class="mono-chip">run_f1c2e3a4</span></td>
+            <td><span class="type-chip job">电影索引</span></td>
+            <td>zh</td><td class="num">v1</td><td class="num">11-18 10:08</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">阅读</a></span></td>
+          </tr>
+          <tr class="legacy-row" data-kind="legacy">
+            <td><div class="r-title">交通事故分析报告（改版前）</div><div class="r-sub">无 Agent 轨迹 · 场景包默认事件检测，不是对提问的回答</div></td>
+            <td><span class="mono-chip">task_57b0fc89</span></td>
+            <td><span class="pill legacy">历史报告</span></td>
+            <td>zh + en</td><td class="num">—</td><td class="num">11-01 09:38</td>
+            <td><span class="row-actions"><a class="btn ghost sm" href="report.html">阅读</a></span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="empty hidden" id="reports-empty" data-filter-empty="rp-kind"><div class="ico-wrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></div><div class="strong">没有匹配的记录</div><div>调整筛选条件，或回到全部查看。</div></div>
+
+    <div class="notice dashed">
+      报告是 run 的派生产物：固定到来源回答版本，新版本不覆盖旧报告。历史任务报告仍然有效，
+      但来源标注为旧 task（无会话轨迹）；「到对话页用 Agent 重新提问」可将其升级为一次会话勘查。
+    </div>
+
+  </main>
+</div>
+<script src="shell.js"></script>
+<script src="i18n.js"></script>
+<script src="interactions.js"></script>
+</body>
+</html>

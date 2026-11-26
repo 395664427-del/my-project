@@ -1,0 +1,60 @@
+# 构建上下文只保留运行所需内容；不把数据目录、密钥、测试与设计稿送进镜像。
+.git
+.gitignore
+.github
+.venv
+.venv-*
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+var
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+deploy/.env
+references
+.eval-cache
+.eval-cache-demo
+runs
+outputs
+logs
+tests
+# 056 T048 实跑修复（2026-11-25）：specs/*/contracts 的 JSON Schema 是运行时依赖
+# （041 trace-event / 043 tool-invocation / evaluation），必须入镜像；全为已提交非密文档。
+# specs/ contract schemas are runtime deps (trace/tool-invocation/evaluation); keep in image.
+.creative-design
+web/tools
+web/README.md
+docs
+*.log
+.DS_Store
+# 2026-11-26 重建提速：以下目录均不在 Dockerfile COPY 清单内（非运行时依赖），
+# 但合计 ~12GB，此前每次构建都整体传入 Docker VM，单次构建拖到 10 分钟级。
+# 排除它们不改变镜像内容（COPY 清单不变），只缩小构建上下文。
+# Build-context slimming: none of these are COPYed by the Dockerfile (not runtime
+# deps) yet they total ~12GB and were transferred into the Docker VM on every build.
+# Excluding them changes nothing in the image (COPY list unchanged).
+agent-3d-film
+deliverables
+remotion_showcase
+research
+H3_corpus
+eval
+prototypes
+prototypes-backup-blue-20261020
+capacity
+integrations
+notes
+working files
+legacy
+skills
+dist
+web/node_modules
+.specify
+.workbuddy
+.kimi-work
+.zcode
+*.mp3

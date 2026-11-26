@@ -1,0 +1,37 @@
+{
+  "zero_diff": true,
+  "diff_count": 11,
+  "hard_count": 0,
+  "hard_diffs": [],
+  "observational_count": 11,
+  "observational_diffs": [
+    "qa.safety-02.answer.claims[0].evidence: 2 -> 1",
+    "qa.safety-02.answer.coverage.inspected: 14.0 -> 0.0",
+    "qa.safety-02.answer.coverage.sampled: 0.0 -> 14.0",
+    "qa.safety-02.answer.limitations: 4 -> 6",
+    "qa.safety-03.answer.claims[0].evidence: 1 -> 2",
+    "qa.safety-03.answer.coverage.inspected: 0.0 -> 14.0",
+    "qa.safety-03.answer.coverage.sampled: 14.0 -> 0.0",
+    "qa.safety-03.answer.limitations: 6 -> 4",
+    "qa.fight-01.answer.claims[0].evidence: 2 -> 1",
+    "qa.fight-01.answer.coverage.inspected: 14.0 -> 0.0",
+    "qa.fight-01.answer.coverage.sampled: 0.0 -> 14.0"
+  ],
+  "diffs": [
+    "qa.safety-02.answer.claims[0].evidence: 2 -> 1",
+    "qa.safety-02.answer.coverage.inspected: 14.0 -> 0.0",
+    "qa.safety-02.answer.coverage.sampled: 0.0 -> 14.0",
+    "qa.safety-02.answer.limitations: 4 -> 6",
+    "qa.safety-03.answer.claims[0].evidence: 1 -> 2",
+    "qa.safety-03.answer.coverage.inspected: 0.0 -> 14.0",
+    "qa.safety-03.answer.coverage.sampled: 14.0 -> 0.0",
+    "qa.safety-03.answer.limitations: 6 -> 4",
+    "qa.fight-01.answer.claims[0].evidence: 2 -> 1",
+    "qa.fight-01.answer.coverage.inspected: 14.0 -> 0.0",
+    "qa.fight-01.answer.coverage.sampled: 0.0 -> 14.0"
+  ],
+  "schema_version": "parity-check/1",
+  "baseline": "baseline-2026-11-11 (qa only)",
+  "mode": "real",
+  "note": "v3 parity：只跑 QA；conversations 见 parity-2026-11-15-v3.json。"
+}

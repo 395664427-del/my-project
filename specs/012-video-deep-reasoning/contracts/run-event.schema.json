@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/012-video-deep-reasoning/contracts/run-event.schema.json",
+  "title": "RunEvent（可恢复、追加式运行事件）",
+  "description": "数据库中的事件事实源。payload 仅允许事件类型对应的安全白名单字段；不得包含密钥、完整 prompt、本地路径或完整模型响应。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "run_id",
+    "seq",
+    "type",
+    "round_index",
+    "payload",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "reasoning.run_event@1"},
+    "event_id": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "seq": {"type": "integer", "minimum": 1},
+    "type": {
+      "type": "string",
+      "enum": [
+        "run_accepted",
+        "waiting_index",
+        "confirmation_required",
+        "run_confirmed",
+        "plan_created",
+        "plan_updated",
+        "task_started",
+        "task_completed",
+        "routing_decided",
+        "hypothesis_updated",
+        "answer_snapshot_ready",
+        "artifact_ready",
+        "report_ready",
+        "user_correction_recorded",
+        "feedback_recorded",
+        "round_started",
+        "locate_completed",
+        "observation_recorded",
+        "link_completed",
+        "assess_completed",
+        "model_call_completed",
+        "cost_updated",
+        "cancellation_requested",
+        "run_cancelled",
+        "answer_ready",
+        "run_completed",
+        "run_degraded",
+        "run_failed"
+      ]
+    },
+    "round_index": {"type": ["integer", "null"], "minimum": 1},
+    "payload": {
+      "type": "object",
+      "description": "事件类型对应的安全 DTO；服务端按类型执行额外白名单与尺寸校验。",
+      "additionalProperties": true
+    },
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "enum": [
+              "round_started",
+              "locate_completed",
+              "link_completed",
+              "assess_completed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {"round_index": {"type": "integer", "minimum": 1}}
+      }
+    },
+    {
+      "if": {
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "enum": [
+              "run_accepted",
+              "waiting_index",
+              "confirmation_required",
+              "run_confirmed",
+              "plan_created",
+              "plan_updated",
+              "hypothesis_updated",
+              "answer_snapshot_ready",
+              "artifact_ready",
+              "report_ready",
+              "user_correction_recorded",
+              "feedback_recorded",
+              "cancellation_requested",
+              "run_cancelled",
+              "answer_ready",
+              "run_completed",
+              "run_degraded",
+              "run_failed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {"round_index": {"const": null}}
+      }
+    }
+  ]
+}

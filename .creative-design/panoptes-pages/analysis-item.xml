@@ -1,0 +1,4 @@
+<item type="HTML" path="/deliverables/panoptes-pages" title="Panoptes 视频分析工作台 Analysis（双语/AR HUD·v3质感）" brief="三栏视频分析工作台：顶栏任务名，P0-P6阶段条，实时播放/逐帧分析/扫描分析三模式，AR播放器（P1红框+实体标签+接触高亮圈+轨迹虚线+时间戳/置信度角标），控制条含逐帧步进与事件刻度时间轴；右侧AR证据卡三元组（关键帧序列/测量数值曲线含方法名/模型原话含模型名与提示词版本）与处置流（建议人工复核/误报/已复核/导出），疑似不定型红线措辞，1440×980。">
+  <size width="1440" height="980"/>
+  <asset url="https://aka.doubaocdn.com/s/DCWHecArKW"/>
+</item>

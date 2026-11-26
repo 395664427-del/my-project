@@ -1,0 +1,219 @@
+schema_version: packflow@1
+flow_id: flow_stats.ledger
+version: 1.0.0
+pack_id: flow_stats
+display_name:
+  zh: 交通流统计
+  en: Flow statistics
+description:
+  zh: 2fps 采样 + 切片检测 + 跟踪 + 停车段状态机，产出确定性台账与双语报告。
+  en: 2fps sampling, tiled detection, tracking and stop-state ledger with a bilingual
+    report.
+applicable_scenes:
+  scene_types:
+  - road_traffic
+  - rail_transit
+  camera_modes:
+  - fixed
+  - handheld
+  day_night:
+  - day
+  - night
+  - any
+  negatives:
+  - zh: 无车辆/行人可跟踪时不适用
+    en: Not applicable when no vehicles/pedestrians can be tracked
+  example_questions:
+  - zh: 这段时间有多少车和人？
+    en: How many vehicles and people are there?
+inputs:
+- name: video
+  type: VideoRef
+  required: true
+outputs:
+- name: events
+  type: EventSet
+  required: true
+- name: claims
+  type: ClaimSet
+  required: true
+- name: report
+  type: Report
+  required: true
+evidence_contract:
+  claim_kinds:
+  - flow_stats
+  required_evidence:
+  - frame
+  - measurement
+  - coverage
+  min_coverage: index_only
+  fine_coverage_for_confirmed: false
+  negative_findings: required
+budgets:
+  max_cost_usd: 0.0
+  max_wall_s: 3600
+  max_frames: 40000
+  max_calls: 1
+claim_ceiling: suspected
+nodes:
+- id: input
+  type: video.input
+  operator: tool
+  layer: free
+  rationale:
+    zh: 先确定视频输入与时长，后续步骤才能定窗口
+    en: Resolve the video and duration first so later steps can scope windows
+  acceptance:
+    zh: 视频可解码且时长已知
+    en: Video decodes and duration is known
+- id: scope
+  type: time.scope
+  operator: tool
+  layer: free
+  needs:
+  - input
+  inputs:
+    video: $input.video
+  rationale:
+    zh: 先缩时间范围，避免全片模型调用
+    en: Scope time first to avoid full-video model calls
+  acceptance:
+    zh: 窗口在视频时长内
+    en: Window is within the video duration
+- id: skill
+  type: skill.flow_stats
+  operator: tool
+  layer: measurement
+  needs:
+  - scope
+  inputs:
+    video: $scope.video
+  rationale:
+    zh: 用确定性管线做检测/跟踪/测量；测量是 confirmed 的唯一来源
+    en: Run the deterministic pipeline; measurement is the only source of confirmed
+      claims
+  acceptance:
+    zh: 每个事件/台账项有帧区间，并给出覆盖范围
+    en: Every event/ledger item has a frame range and coverage
+  on_failure:
+    action: degrade
+    fallback: mark suspected
+    report_to: report
+  model:
+    tier: none
+    deterministic: true
+  substeps:
+  - id: sample_2fps
+    name:
+      zh: 2fps 全片采样
+      en: 2 fps sampling
+    why:
+      zh: 统计不追事件，先保证时长覆盖
+      en: Statistics needs full-duration coverage before event detail
+  - id: slice_detect
+    name:
+      zh: 3×3 切片检测
+      en: 3×3 sliced detection
+    why:
+      zh: 远距离小车/行人需要切片放大才能检出
+      en: Small distant vehicles / pedestrians need sliced crops
+  - id: dual_track
+    name:
+      zh: 车辆/行人双跟踪
+      en: Vehicle / pedestrian tracking
+    why:
+      zh: 台账按轨迹计数，不按单帧框计数
+      en: Ledger counts tracks, not per-frame boxes
+  - id: dwell_state
+    name:
+      zh: 停车段状态机
+      en: Stopped-vehicle state machine
+    why:
+      zh: 停车是时序状态，不能靠单帧判定
+      en: A stop is a temporal state, not a single-frame decision
+  - id: ledger
+    name:
+      zh: 纯函数台账汇总
+      en: Pure-function ledger
+    why:
+      zh: 原始轨迹 → 车辆/行人/停车统计，可复算
+      en: Raw tracks to vehicle / pedestrian / stop counts, recomputable
+  - id: report_stats
+    name:
+      zh: 统计报告与截图画廊
+      en: Statistics report with snapshot gallery
+    why:
+      zh: 统计要给人看数，也要给出处
+      en: Show numbers together with their visual sources
+  label:
+    zh: 交通流统计
+    en: Flow statistics
+- id: evidence
+  type: evidence.bind
+  operator: tool
+  layer: free
+  needs:
+  - skill
+  inputs:
+    events: $skill.events
+  rationale:
+    zh: 先绑定证据三元组，避免无证据结论进入报告
+    en: Bind the evidence triple before any claim reaches the report
+  acceptance:
+    zh: 每个终端 Claim 都有帧/测量/原话，或显式标注缺失
+    en: Every terminal claim has frame/measurement/quote, or an explicit gap
+- id: claim
+  type: claim.emit
+  operator: tool
+  layer: free
+  needs:
+  - evidence
+  inputs:
+    events: $skill.events
+    evidence: $evidence.evidence
+  rationale:
+    zh: 证据绑定之后才发 Claim，保证结论可复核
+    en: Emit claims only after evidence binding so conclusions are reviewable
+  acceptance:
+    zh: Claim 带证据引用；confirmed 不越级
+    en: Claims carry evidence refs; confirmed is never exceeded
+  on_failure:
+    action: stop
+    report_to: report
+- id: report
+  type: report.compose
+  operator: tool
+  layer: free
+  needs:
+  - claim
+  inputs:
+    claims: $claim.claims
+    coverage: $skill.coverage
+  rationale:
+    zh: 报告只消费已绑定证据的 Claim，并写出覆盖与局限
+    en: The report consumes only evidence-bound claims and states coverage and limits
+  acceptance:
+    zh: 双语报告含 Claim、覆盖与已知局限
+    en: Bilingual report contains claims, coverage and known limits
+  on_failure:
+    action: degrade
+    report_to: report
+monitoring:
+  progress:
+  - node.started
+  - node.finished
+  coverage:
+  - duration_ratio
+  - fine_ratio
+  conflicts:
+  - measurement_vs_model
+  stop_conditions:
+  - budget_exceeded
+provenance:
+  source: builtin
+  confidence: low
+  gt_ref: ''
+  known_limits:
+  - zh: 台账是轨迹数，不是精确车辆数
+    en: The ledger counts tracks, not exact vehicles

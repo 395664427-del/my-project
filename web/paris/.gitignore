@@ -1,0 +1,10 @@
+# 真实素材：仅 clips 进演示目录；原始下载/重编码/临时帧不入库
+video/raw/
+video/web/
+video/frames/
+data/real/detections.lead/
+data/real/cameras.lead.json
+data/real/bili_search.json
+tools/__pycache__/
+tools/video/__pycache__/
+tools/tts/build/

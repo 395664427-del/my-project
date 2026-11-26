@@ -1,0 +1,536 @@
+{
+  "schema_version": "044-traceability@1",
+  "feature": "044-benchmark-vlx-harness",
+  "requirement_count": 48,
+  "requirements": [
+    {
+      "requirement_id": "FR-001",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-002",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-003",
+      "task_ids": [
+        "T001",
+        "T005",
+        "T014",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-004",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T014",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-005",
+      "task_ids": [
+        "T004",
+        "T014",
+        "T020",
+        "T023",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-006",
+      "task_ids": [
+        "T004",
+        "T005",
+        "T007",
+        "T014",
+        "T036",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-007",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T005",
+        "T014",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-008",
+      "task_ids": [
+        "T004",
+        "T006",
+        "T014",
+        "T038",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-009",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T010",
+        "T011",
+        "T013",
+        "T014",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-010",
+      "task_ids": [
+        "T004",
+        "T010",
+        "T012",
+        "T014",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-011",
+      "task_ids": [
+        "T004",
+        "T010",
+        "T013",
+        "T014",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-012",
+      "task_ids": [
+        "T004",
+        "T020",
+        "T021",
+        "T022",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-013",
+      "task_ids": [
+        "T004",
+        "T020",
+        "T021",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-014",
+      "task_ids": [
+        "T004",
+        "T007",
+        "T020",
+        "T024",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-015",
+      "task_ids": [
+        "T004",
+        "T013",
+        "T020",
+        "T022",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-016",
+      "task_ids": [
+        "T004",
+        "T014",
+        "T020",
+        "T023",
+        "T024",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-017",
+      "task_ids": [
+        "T015",
+        "T016",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-018",
+      "task_ids": [
+        "T015",
+        "T016",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-019",
+      "task_ids": [
+        "T015",
+        "T016",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-020",
+      "task_ids": [
+        "T015",
+        "T017",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-021",
+      "task_ids": [
+        "T015",
+        "T017",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-022",
+      "task_ids": [
+        "T015",
+        "T017",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-023",
+      "task_ids": [
+        "T015",
+        "T018",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-024",
+      "task_ids": [
+        "T015",
+        "T018",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-025",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T009",
+        "T015",
+        "T019",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-026",
+      "task_ids": [
+        "T009",
+        "T025",
+        "T027",
+        "T028",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-027",
+      "task_ids": [
+        "T009",
+        "T025",
+        "T027",
+        "T028",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-028",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T009",
+        "T025",
+        "T026",
+        "T027",
+        "T029",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-029",
+      "task_ids": [
+        "T009",
+        "T025",
+        "T027",
+        "T028",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-030",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T006",
+        "T008",
+        "T032",
+        "T038",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-031",
+      "task_ids": [
+        "T004",
+        "T034",
+        "T036",
+        "T038",
+        "T039",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-032",
+      "task_ids": [
+        "T003",
+        "T004",
+        "T006",
+        "T030",
+        "T031",
+        "T032",
+        "T037",
+        "T038",
+        "T039",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-033",
+      "task_ids": [
+        "T004",
+        "T033",
+        "T037",
+        "T038",
+        "T039",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-034",
+      "task_ids": [
+        "T004",
+        "T008",
+        "T033",
+        "T036",
+        "T037",
+        "T039",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-035",
+      "task_ids": [
+        "T004",
+        "T035",
+        "T037",
+        "T039",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "FR-036",
+      "task_ids": [
+        "T004",
+        "T037",
+        "T039",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-001",
+      "task_ids": [
+        "T014",
+        "T019",
+        "T024",
+        "T029",
+        "T030",
+        "T037",
+        "T039",
+        "T041",
+        "T042",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-002",
+      "task_ids": [
+        "T001",
+        "T002",
+        "T041",
+        "T042",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-003",
+      "task_ids": [
+        "T003",
+        "T005",
+        "T007",
+        "T010",
+        "T036",
+        "T041",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-004",
+      "task_ids": [
+        "T010",
+        "T011",
+        "T012",
+        "T014",
+        "T023",
+        "T041",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-005",
+      "task_ids": [
+        "T020",
+        "T022",
+        "T023",
+        "T024",
+        "T041",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-006",
+      "task_ids": [
+        "T003",
+        "T009",
+        "T015",
+        "T017",
+        "T018",
+        "T019",
+        "T041",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-007",
+      "task_ids": [
+        "T003",
+        "T009",
+        "T025",
+        "T026",
+        "T027",
+        "T029",
+        "T041",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-008",
+      "task_ids": [
+        "T003",
+        "T006",
+        "T009",
+        "T032",
+        "T034",
+        "T038",
+        "T039",
+        "T041",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-009",
+      "task_ids": [
+        "T030",
+        "T031",
+        "T033",
+        "T039",
+        "T041",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-010",
+      "task_ids": [
+        "T007",
+        "T024",
+        "T032",
+        "T039",
+        "T041",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-011",
+      "task_ids": [
+        "T035",
+        "T039",
+        "T041",
+        "T044",
+        "T045"
+      ]
+    },
+    {
+      "requirement_id": "SC-012",
+      "task_ids": [
+        "T008",
+        "T033",
+        "T036",
+        "T037",
+        "T039",
+        "T041",
+        "T043",
+        "T044",
+        "T045"
+      ]
+    }
+  ],
+  "real_external_run": {
+    "task_id": "T044",
+    "status": "BLOCKED"
+  }
+}

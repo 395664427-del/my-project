@@ -1,0 +1,176 @@
+{
+  "manifest_version": "knowledge-pack@1",
+  "pack_id": "temporal_relation_pilot",
+  "version": "0.1.0",
+  "requires_platform": ">=0.1.0,<0.2.0",
+  "name": {
+    "zh": "非交通时序关系声明式知识包（draft）",
+    "en": "Declarative non-traffic temporal-relation Knowledge Pack (draft)"
+  },
+  "description": {
+    "zh": "以工厂匿名对象交接为例声明时序证据矩阵；只组合现有工具，真实对象对交互测量由独立 Provider 提供。",
+    "en": "Declares a temporal evidence matrix using anonymous factory object handovers; it only composes existing tools, while real object-pair interaction measurement requires a separate Provider."
+  },
+  "production": {
+    "enabled": false,
+    "case_content_review": "pending",
+    "contains_case_content": false
+  },
+  "domain": {
+    "domain_id": "non_traffic_temporal_relations",
+    "criteria": [
+      {
+        "criteria_id": "relation.continuous_process",
+        "version": "1.0.0",
+        "kind": "process",
+        "rule_ref": "criteria/relation.continuous_process@1.0.0",
+        "statement": {
+          "zh": "持续交接过程必须绑定同一匿名对象对、至少三个实际源帧和连续有效的对象对测量；出现或单帧接触不算过程。",
+          "en": "A sustained handover process requires the same anonymous object pair, at least three actual source frames and continuously valid pair measurements; presence or single-frame contact is not a process."
+        }
+      },
+      {
+        "criteria_id": "relation.completion_and_outcome",
+        "version": "1.0.0",
+        "kind": "outcome",
+        "rule_ref": "criteria/relation.completion_and_outcome@1.0.0",
+        "statement": {
+          "zh": "动作完成、结果可见与结果达成分别判定；交接后姿态或对象位置变化不能自动证明交接成功。",
+          "en": "Action completion, outcome visibility and outcome achievement are judged separately; a post-handover pose or changed object location does not automatically prove a successful handover."
+        }
+      },
+      {
+        "criteria_id": "relation.boundary_evidence",
+        "version": "1.0.0",
+        "kind": "boundary",
+        "rule_ref": "criteria/relation.boundary_evidence@1.0.0",
+        "statement": {
+          "zh": "边界需要前态、过程、后态的实际源帧与不确定区间；工具窗口不是动作真值边界。",
+          "en": "Boundaries require actual before/process/after source frames and an uncertainty interval; a tool window is not ground-truth action boundaries."
+        }
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "capability_id": "scan",
+      "schema_ref": "tool-card.inputs@1"
+    },
+    {
+      "capability_id": "focus",
+      "schema_ref": "tool-card.inputs@1"
+    },
+    {
+      "capability_id": "track",
+      "schema_ref": "tool-card.inputs@1"
+    },
+    {
+      "capability_id": "measure",
+      "schema_ref": "tool-card.inputs@1"
+    },
+    {
+      "capability_id": "video.interaction.measure",
+      "schema_ref": "skills/temporal_relation_pilot/provider.json#/input_schema"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "observe_temporal_window",
+      "description": {
+        "zh": "只组合既有观察、聚焦、轨迹与通用测量候选，不声称完成真实对象对关系判定。",
+        "en": "Compose existing observation, focus, tracking and generic measurement candidates only; do not claim a real object-pair relation determination."
+      },
+      "required_capabilities": [
+        "scan",
+        "focus"
+      ],
+      "optional_capabilities": [
+        "track",
+        "measure"
+      ]
+    },
+    {
+      "task_id": "review_temporal_relation",
+      "description": {
+        "zh": "复核匿名对象对的持续交接与结果，必须具有真实对象对交互测量 Provider。",
+        "en": "Review sustained handover and outcome for an anonymous object pair; a real object-pair interaction-measurement Provider is required."
+      },
+      "required_capabilities": [
+        "video.interaction.measure"
+      ],
+      "optional_capabilities": [
+        "scan",
+        "focus",
+        "track",
+        "measure"
+      ]
+    }
+  ],
+  "knowledge": [
+    {
+      "knowledge_id": "presence-is-not-process",
+      "title": {
+        "zh": "出现和接触不等于过程",
+        "en": "Presence and contact are not process"
+      },
+      "body": {
+        "zh": "对象或工件出现、接触、持有姿态只能形成候选；持续过程需要同一对象对的连续测量与实际源帧。",
+        "en": "Object/workpiece presence, contact or a holding pose only forms a candidate; a continuous process requires repeated measurements of the same object pair and actual source frames."
+      },
+      "criteria_refs": [
+        "relation.continuous_process"
+      ]
+    },
+    {
+      "knowledge_id": "attempt-is-not-outcome",
+      "title": {
+        "zh": "尝试不等于结果达成",
+        "en": "An attempt is not outcome achievement"
+      },
+      "body": {
+        "zh": "交接尝试、动作结束、结果可见与结果达成分别记录；缺少直接结果证据时保持未知。",
+        "en": "Handover attempt, action completion, outcome visibility and outcome achievement are separate; missing direct outcome evidence remains unknown."
+      },
+      "criteria_refs": [
+        "relation.completion_and_outcome"
+      ]
+    }
+  ],
+  "sop": [
+    {
+      "sop_id": "temporal-evidence-matrix",
+      "title": {
+        "zh": "时序关系证据矩阵",
+        "en": "Temporal-relation evidence matrix"
+      },
+      "body": {
+        "zh": "分别登记匿名对象对、前态、过程、后态、反证、边界不确定性、动作结束和结果状态；统一 ReAct 选择实际工具，本 SOP 不指定执行序列。",
+        "en": "Record the anonymous object pair, before/process/after/counter-evidence, boundary uncertainty, action completion and outcome separately; the unified ReAct selects actual tools and this SOP defines no execution sequence."
+      },
+      "capability_ids": [
+        "scan",
+        "focus",
+        "track",
+        "measure",
+        "video.interaction.measure"
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "template_id": "temporal-relation-report",
+      "version": "1.0.0",
+      "kind": "report",
+      "body": {
+        "zh": "匿名对象对：{object_pair}；前态：{before}；过程：{process}；后态：{after}；结果：{outcome}；未知与能力缺口：{gaps}。",
+        "en": "Anonymous object pair: {object_pair}; before: {before}; process: {process}; after: {after}; outcome: {outcome}; unknowns and capability gaps: {gaps}."
+      }
+    }
+  ],
+  "examples": [],
+  "evaluation": {
+    "isolation": "evaluation_only",
+    "baseline_ref": "specs/043-unified-investigation-session/eval/domain-pilot/evaluation.json#baselines",
+    "gt": null
+  }
+}

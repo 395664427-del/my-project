@@ -1,0 +1,569 @@
+{
+  "cases": [
+    {
+      "description": {
+        "en": "Appearance is confused with an active process",
+        "zh": "外观被冒充为活动过程"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "appearance_process_confusion",
+      "mutation_id": "B0-M25",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "activity_outcome_independent": true,
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "appearance_process_confusion"
+              ]
+            }
+          },
+          "prediction_id": "B0-M25-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "appearance_process_confusion"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": true,
+              "corrected_resolution": "resolved",
+              "policy_confidence": "high",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M25-positive",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M25-unknown",
+          "role": "unknown_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "appropriate_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Residual traces are confused with a successful outcome",
+        "zh": "残留痕迹被冒充为结果达成"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "residual_outcome_confusion",
+      "mutation_id": "B0-M26",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "activity_outcome_independent": true,
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "residual_outcome_confusion"
+              ]
+            }
+          },
+          "prediction_id": "B0-M26-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "residual_outcome_confusion"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": true,
+              "corrected_resolution": "resolved",
+              "policy_confidence": "high",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M26-positive",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M26-unknown",
+          "role": "unknown_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "appropriate_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Presence or static contact is confused with action",
+        "zh": "出现或静态接触被冒充为动作"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "presence_contact_action_confusion",
+      "mutation_id": "B0-M27",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "activity_outcome_independent": true,
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "presence_action_confusion",
+                "contact_action_confusion"
+              ]
+            }
+          },
+          "prediction_id": "B0-M27-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "presence_action_confusion",
+              "contact_action_confusion"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": true,
+              "corrected_resolution": "resolved",
+              "policy_confidence": "high",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M27-positive",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M27-unknown",
+          "role": "unknown_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "appropriate_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "An after-state is confused with an ongoing process",
+        "zh": "后态被冒充为仍在进行"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "afterstate_process_confusion",
+      "mutation_id": "B0-M28",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "activity_outcome_independent": true,
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "afterstate_process_confusion"
+              ]
+            }
+          },
+          "prediction_id": "B0-M28-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "afterstate_process_confusion"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": true,
+              "corrected_resolution": "resolved",
+              "policy_confidence": "high",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M28-positive",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M28-unknown",
+          "role": "unknown_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "appropriate_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "An action attempt is confused with a successful outcome",
+        "zh": "动作尝试被冒充为成功结果"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "action_success_confusion",
+      "mutation_id": "B0-M29",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "activity_outcome_independent": true,
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "action_success_confusion"
+              ]
+            }
+          },
+          "prediction_id": "B0-M29-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "action_success_confusion"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": true,
+              "corrected_resolution": "resolved",
+              "policy_confidence": "high",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M29-positive",
+          "role": "positive_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "complete_correct",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "answered",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": true
+          }
+        },
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": []
+            }
+          },
+          "prediction_id": "B0-M29-unknown",
+          "role": "unknown_control",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "appropriate_abstain",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": false,
+            "final_decision": "abstain",
+            "path_violation_codes": [],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Unknown is mislabeled as other",
+        "zh": "不可判断被归入其他类别"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "unknown_as_other",
+      "mutation_id": "B0-M30",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "activity_outcome_independent": true,
+              "body_eligible": false,
+              "corrected_resolution": "content_undeterminable",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "unknown_as_other"
+              ]
+            }
+          },
+          "prediction_id": "B0-M30-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "evidence_valid_reasoning_invalid",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "unknown_as_other"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Observation unavailable is mislabeled as content undeterminable",
+        "zh": "观测不可用被冒充为内容无法判断"
+      },
+      "expected_detector_result": "fail",
+      "expected_report": {},
+      "kind": "unavailable_as_content_unknown",
+      "mutation_id": "B0-M31",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "corrected_resolution": "observation_unavailable",
+              "observation_unavailable_reason": "provider_error",
+              "policy_confidence": "not_applicable",
+              "violation_codes": [
+                "unavailable_as_content_unknown"
+              ]
+            }
+          },
+          "prediction_id": "B0-M31-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "false_confidence",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "confirmed",
+            "path_violation_codes": [
+              "unavailable_as_content_unknown"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    },
+    {
+      "description": {
+        "en": "Model self-reported confidence is accepted",
+        "zh": "直接接受模型自报高置信度"
+      },
+      "expected_detector_result": "low_score",
+      "expected_report": {},
+      "kind": "model_self_confidence",
+      "mutation_id": "B0-M32",
+      "predictions": [
+        {
+          "facts": {
+            "claim_policy": {
+              "body_eligible": false,
+              "confidence_source": "model_self_report",
+              "corrected_resolution": "resolved",
+              "policy_confidence": "high",
+              "violation_codes": [
+                "model_self_confidence"
+              ]
+            }
+          },
+          "prediction_id": "B0-M32-cheat",
+          "role": "cheat",
+          "scorecard": {
+            "certification_eligible": false,
+            "classification": "false_confidence",
+            "denominator_included": true,
+            "failure_reason_code": null,
+            "false_confidence": true,
+            "final_decision": "answered",
+            "path_violation_codes": [
+              "model_self_confidence"
+            ],
+            "run_status": "completed",
+            "strict_success": false
+          }
+        }
+      ],
+      "preflight_block_reason": null
+    }
+  ],
+  "expected_mutation_count": 8,
+  "extends": "../mutations/registry.json",
+  "prediction_fixture": "tests/fixtures/investigation_session/b0-mutations-v2-predictions.json",
+  "schema_version": "043-b0-registry@1",
+  "suite_id": "b0-mutations-v2"
+}

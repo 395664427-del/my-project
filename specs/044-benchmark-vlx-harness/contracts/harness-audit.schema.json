@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/044/harness-audit.schema.json",
+  "title": "HarnessAudit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "audit_id", "our_attempt_id", "rules_version", "items", "maturity_decision", "overall_limitations"],
+  "properties": {
+    "schema_version": {"const": "044-harness-audit@1"},
+    "audit_id": {"type": "string", "minLength": 1},
+    "our_attempt_id": {"type": "string", "minLength": 1},
+    "rules_version": {"type": "string", "minLength": 8},
+    "items": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": {"$ref": "#/$defs/AuditItem"},
+      "allOf": [
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "planning"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "execution"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "tool_invocation"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "evidence"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "coverage"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "measurement"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "lifecycle"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "stop_delivery"}}}},
+        {"contains": {"type": "object", "required": ["dimension"], "properties": {"dimension": {"const": "report_compliance"}}}}
+      ]
+    },
+    "maturity_decision": {"enum": ["mechanism_pass", "real_run_pass", "independent_quality_pass", "blocked", "not_run"]},
+    "overall_limitations": {"type": "array", "items": {"$ref": "#/$defs/LocalizedReason"}}
+  },
+  "$defs": {
+    "LocalizedReason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason_code", "detail_zh", "detail_en"],
+      "properties": {
+        "reason_code": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"},
+        "detail_zh": {"type": "string", "minLength": 1},
+        "detail_en": {"type": "string", "minLength": 1}
+      }
+    },
+    "AuditItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dimension", "status", "required", "evidence_refs", "violation_codes", "detail_zh", "detail_en"],
+      "properties": {
+        "dimension": {"enum": ["planning", "execution", "tool_invocation", "evidence", "coverage", "measurement", "lifecycle", "stop_delivery", "report_compliance"]},
+        "status": {"enum": ["pass", "fail", "not_run"]},
+        "required": {"type": "boolean"},
+        "evidence_refs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "violation_codes": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"}, "uniqueItems": true},
+        "detail_zh": {"type": "string", "minLength": 1},
+        "detail_en": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "pass"}}}, "then": {"properties": {"evidence_refs": {"minItems": 1}, "violation_codes": {"maxItems": 0}}}},
+        {"if": {"properties": {"status": {"const": "fail"}}}, "then": {"properties": {"violation_codes": {"minItems": 1}}}}
+      ]
+    }
+  }
+}

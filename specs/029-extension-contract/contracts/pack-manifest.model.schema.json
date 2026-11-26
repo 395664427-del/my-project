@@ -1,0 +1,311 @@
+{
+  "$defs": {
+    "EvaluationDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline"
+        }
+      },
+      "title": "EvaluationDecl",
+      "type": "object"
+    },
+    "EventTypeDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/LocalizedText"
+        },
+        "severity": {
+          "minLength": 1,
+          "title": "Severity",
+          "type": "string"
+        },
+        "guidance": {
+          "$ref": "#/$defs/LocalizedText"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "severity",
+        "guidance"
+      ],
+      "title": "EventTypeDecl",
+      "type": "object"
+    },
+    "LocalizedText": {
+      "additionalProperties": false,
+      "properties": {
+        "zh": {
+          "minLength": 1,
+          "title": "Zh",
+          "type": "string"
+        },
+        "en": {
+          "minLength": 1,
+          "title": "En",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zh",
+        "en"
+      ],
+      "title": "LocalizedText",
+      "type": "object"
+    },
+    "ToolDecl": {
+      "additionalProperties": false,
+      "description": "包声明的工具。`layer` 是宪法原则 III 在扩展面的唯一载体。",
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "layer": {
+          "enum": [
+            "measurement",
+            "semantics"
+          ],
+          "title": "Layer",
+          "type": "string"
+        },
+        "readonly": {
+          "const": true,
+          "default": true,
+          "title": "Readonly",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "layer"
+      ],
+      "title": "ToolDecl",
+      "type": "object"
+    },
+    "VerdictDecl": {
+      "additionalProperties": false,
+      "description": "031 FR-011：包内声明的裁决能力（判据引用 + 档位）。",
+      "properties": {
+        "criteria_ref": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Criteria Ref",
+          "type": "array"
+        },
+        "tiers": {
+          "items": {
+            "enum": [
+              "gate",
+              "verdict",
+              "narrative"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Tiers",
+          "type": "array"
+        },
+        "require_evidence": {
+          "default": true,
+          "title": "Require Evidence",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "criteria_ref",
+        "tiers"
+      ],
+      "title": "VerdictDecl",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "包的唯一声明（制品）。`content_hash` 由安装时计算，不参与自身哈希。",
+  "properties": {
+    "manifest_version": {
+      "const": "2",
+      "default": "2",
+      "title": "Manifest Version",
+      "type": "string"
+    },
+    "pack_id": {
+      "pattern": "^[a-z][a-z0-9_]{2,31}$",
+      "title": "Pack Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "execution",
+        "workflow",
+        "hybrid"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "analysis_mode": {
+      "default": "",
+      "enum": [
+        "analyze",
+        "statistics",
+        "monitoring",
+        "film",
+        ""
+      ],
+      "title": "Analysis Mode",
+      "type": "string"
+    },
+    "name": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "description": {
+      "$ref": "#/$defs/LocalizedText"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    },
+    "maturity": {
+      "enum": [
+        "draft",
+        "shadow",
+        "assisted",
+        "auto"
+      ],
+      "title": "Maturity",
+      "type": "string"
+    },
+    "requires_platform": {
+      "default": "",
+      "title": "Requires Platform",
+      "type": "string"
+    },
+    "requires_capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Requires Capabilities",
+      "type": "array"
+    },
+    "uses_free_signals": {
+      "title": "Uses Free Signals",
+      "type": "boolean"
+    },
+    "free_signal_stages": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Free Signal Stages",
+      "type": "array"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/ToolDecl"
+      },
+      "title": "Tools",
+      "type": "array"
+    },
+    "event_types": {
+      "items": {
+        "$ref": "#/$defs/EventTypeDecl"
+      },
+      "title": "Event Types",
+      "type": "array"
+    },
+    "thresholds": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Thresholds",
+      "type": "object"
+    },
+    "measure_criteria": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Measure Criteria",
+      "type": "object"
+    },
+    "prompts": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Prompts",
+      "type": "array"
+    },
+    "evaluation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EvaluationDecl"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "entrypoint": {
+      "default": "",
+      "title": "Entrypoint",
+      "type": "string"
+    },
+    "playbook_ref": {
+      "default": "",
+      "title": "Playbook Ref",
+      "type": "string"
+    },
+    "agent_policy_ref": {
+      "default": "",
+      "title": "Agent Policy Ref",
+      "type": "string"
+    },
+    "verdict": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VerdictDecl"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "content_hash": {
+      "default": "",
+      "title": "Content Hash",
+      "type": "string"
+    }
+  },
+  "required": [
+    "pack_id",
+    "kind",
+    "name",
+    "description",
+    "version",
+    "maturity",
+    "uses_free_signals"
+  ],
+  "title": "PackManifestV2",
+  "type": "object"
+}

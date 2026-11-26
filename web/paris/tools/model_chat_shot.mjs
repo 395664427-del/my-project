@@ -1,0 +1,14 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{if(m.text().includes('error'))errs.push(m.text().slice(0,120));});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(7000);
+await page.fill('#cmdInput','现在广场什么情况？哪一路最值得关注？请简短回答。');
+await page.press('#cmdInput','Enter');
+await page.waitForTimeout(12000);
+const r=await page.evaluate(()=>{const list=document.getElementById('agentList');const msgs=[...list.querySelectorAll('.msg')].slice(-4).map(n=>({src:n.querySelector('.src-chip')?.textContent,body:n.querySelector('.msg-body')?.innerText.slice(0,220)}));return {msgs,busy:document.getElementById('cmdInput')?.disabled,errors:window.__PARIS__.getState().errors};});
+console.log(JSON.stringify(r,null,1).slice(0,1800));
+console.log('ERR',errs.slice(0,3));
+await page.screenshot({path:'/tmp/model_chat.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,50)));
+await browser.close();

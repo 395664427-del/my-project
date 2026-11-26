@@ -1,0 +1,369 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "交通事故分析 Agent 平台 · 系统架构",
+    "locale": "zh-CN",
+    "subtitle": "用户上传视频 → Agent 自主分析 → AR 标注 + 报告（deepseek-v4.1-flash / GLM-5.3-flash 直连）",
+    "output": "docs/diagrams/platform-architecture.html",
+    "visual_preset": "classic",
+    "animation": "none",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1340,
+      580
+    ],
+    "views": [
+      {
+        "id": "main-path",
+        "label": "主链路：上传到分析",
+        "focus": [
+          "clients",
+          "api",
+          "queue",
+          "orchestrator",
+          "tools",
+          "router",
+          "vlm_ds"
+        ],
+        "note": "任务从上传进入队列，由 Agent 编排器驱动工具与模型完成分析。"
+      },
+      {
+        "id": "budget-guard",
+        "label": "成本护栏",
+        "focus": [
+          "orchestrator",
+          "budget",
+          "router",
+          "vlm_glm"
+        ],
+        "note": "token 与调用次数超限时自动降级，降级如实写入报告。"
+      },
+      {
+        "id": "delivery-chain",
+        "label": "交付链：标注与报告",
+        "focus": [
+          "orchestrator",
+          "store",
+          "renderer",
+          "viewer",
+          "clients"
+        ],
+        "note": "事件 JSON 渲染为标注视频与结构化报告，回传用户。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "clients",
+      "type": "external",
+      "label": "用户 / 客户端",
+      "sublabel": "上传视频+要求",
+      "pos": [
+        36,
+        300
+      ],
+      "size": [
+        124,
+        60
+      ]
+    },
+    {
+      "id": "viewer",
+      "type": "frontend",
+      "label": "报告与播放器",
+      "sublabel": "标注视频+报告页",
+      "pos": [
+        196,
+        140
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "接入服务",
+      "sublabel": "FastAPI 上传/进度",
+      "pos": [
+        216,
+        300
+      ],
+      "size": [
+        126,
+        60
+      ]
+    },
+    {
+      "id": "queue",
+      "type": "messagebus",
+      "label": "任务队列",
+      "sublabel": "异步分析",
+      "pos": [
+        396,
+        300
+      ],
+      "size": [
+        120,
+        60
+      ]
+    },
+    {
+      "id": "orchestrator",
+      "type": "backend",
+      "label": "Agent 编排器",
+      "sublabel": "P0-P6 管线+决策点",
+      "tag": "核心",
+      "pos": [
+        572,
+        292
+      ],
+      "size": [
+        144,
+        76
+      ]
+    },
+    {
+      "id": "budget",
+      "type": "security",
+      "label": "预算断路器",
+      "sublabel": "限额·降级链",
+      "pos": [
+        572,
+        452
+      ],
+      "size": [
+        144,
+        56
+      ]
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "工具层 T1-T8",
+      "sublabel": "抽帧·帧差·轨迹·间距",
+      "pos": [
+        776,
+        300
+      ],
+      "size": [
+        132,
+        60
+      ]
+    },
+    {
+      "id": "router",
+      "type": "backend",
+      "label": "模型路由",
+      "sublabel": "快/强两级",
+      "pos": [
+        962,
+        300
+      ],
+      "size": [
+        126,
+        60
+      ]
+    },
+    {
+      "id": "vlm_ds",
+      "type": "cloud",
+      "label": "deepseek-v4.1-flash",
+      "sublabel": "火山方舟·粗筛",
+      "pos": [
+        1140,
+        212
+      ],
+      "size": [
+        140,
+        56
+      ]
+    },
+    {
+      "id": "vlm_glm",
+      "type": "cloud",
+      "label": "GLM-5.3-flash",
+      "sublabel": "智谱·复核",
+      "pos": [
+        1140,
+        396
+      ],
+      "size": [
+        140,
+        56
+      ]
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "存储",
+      "sublabel": "任务/事件/证据帧",
+      "pos": [
+        776,
+        460
+      ],
+      "size": [
+        120,
+        56
+      ]
+    },
+    {
+      "id": "renderer",
+      "type": "backend",
+      "label": "AR 标注渲染",
+      "sublabel": "框/轨迹/时间戳",
+      "pos": [
+        776,
+        140
+      ],
+      "size": [
+        132,
+        56
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "接入与服务层",
+      "wraps": [
+        "api",
+        "queue"
+      ],
+      "pad": 18
+    },
+    {
+      "kind": "region",
+      "label": "Agent 分析核心",
+      "wraps": [
+        "orchestrator",
+        "budget",
+        "tools",
+        "renderer"
+      ],
+      "pad": 18
+    },
+    {
+      "kind": "region",
+      "label": "模型接入（OpenAI 兼容）",
+      "wraps": [
+        "router",
+        "vlm_ds",
+        "vlm_glm"
+      ],
+      "pad": 16
+    }
+  ],
+  "connections": [
+    {
+      "from": "clients",
+      "to": "api",
+      "label": "上传",
+      "variant": "emphasis",
+      "labelDy": 18
+    },
+    {
+      "from": "api",
+      "to": "queue",
+      "label": "入队"
+    },
+    {
+      "from": "queue",
+      "to": "orchestrator",
+      "label": "派发",
+      "variant": "emphasis"
+    },
+    {
+      "from": "orchestrator",
+      "to": "tools",
+      "label": "工具调用",
+      "variant": "emphasis",
+      "labelDy": 24
+    },
+    {
+      "from": "orchestrator",
+      "to": "budget",
+      "label": "用量检查",
+      "variant": "dashed",
+      "labelDy": 30
+    },
+    {
+      "from": "tools",
+      "to": "router",
+      "label": "帧送审",
+      "variant": "emphasis"
+    },
+    {
+      "from": "router",
+      "to": "vlm_ds",
+      "label": "粗筛"
+    },
+    {
+      "from": "router",
+      "to": "vlm_glm",
+      "label": "复核"
+    },
+    {
+      "from": "tools",
+      "to": "store",
+      "label": "证据帧/事件",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "orchestrator",
+      "to": "renderer",
+      "label": "事件 JSON"
+    },
+    {
+      "from": "renderer",
+      "to": "viewer",
+      "label": "标注视频",
+      "variant": "emphasis"
+    },
+    {
+      "from": "viewer",
+      "to": "clients",
+      "label": "交付",
+      "variant": "dashed",
+      "labelAt": [
+        186,
+        266
+      ],
+      "fromSide": "left",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "设计原则",
+      "items": [
+        "管线骨架确定，分支决策交给 Agent",
+        "便宜信号先行：帧差/测量砍 70-80% 调用",
+        "每个结论必须带证据链（帧+测量+模型原话）"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "模型策略",
+      "items": [
+        "deepseek-v4.1-flash 全量粗筛",
+        "GLM-5.3-flash 命中区间复核",
+        "失败重试×3，超限走降级链"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "交付物",
+      "items": [
+        "AR 标注视频（框/轨迹/接触高亮）",
+        "结构化报告（证据链+局限声明）",
+        "事件 JSON（可机读、可回归评测）"
+      ]
+    }
+  ]
+}

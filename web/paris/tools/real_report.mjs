@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1600,height:950}});
+const errs=[];page.on('console',m=>{const t=m.text();if(t.includes('error'))errs.push(t.slice(0,120));});
+await page.goto('http://127.0.0.1:8899/paris/?intro=0&modal=0&t=250',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(10000);
+await page.keyboard.press('Escape').catch(()=>{});
+const rep=await page.evaluate(async()=>{const a=window.__PARIS__.runtime.agent;const p=await a.generateReport();window.__PARIS__.ui.openReport();return {html:(p?.html||'').length,ev:p?.evidenceCount,title:(p?.html||'').match(/<title>([^<]*)<\/title>/)?.[1]};});
+console.log('REP',JSON.stringify(rep));
+await page.waitForTimeout(1200);
+await page.screenshot({path:'/tmp/real_report.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,60)));
+console.log('ERRS',errs.slice(0,4));
+await browser.close();

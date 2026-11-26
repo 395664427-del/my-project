@@ -1,0 +1,75 @@
+/* ============================================================================
+   Video Arts 控制台 · 模型与接入页专用样式（web/models.html）
+   规则：
+     · 只消费 tokens.css 的变量（不写裸色值、不重定义全局变量）；
+     · 能复用 app.css / config.css（cfg-*）的一律复用，这里只放本页独有的积木；
+     · 类名统一 mdl- 前缀，避免与别的页面样式撞车。
+   ========================================================================== */
+
+/* ---------- 分区标题（A / B 两区） ---------- */
+.mdl-sec{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:2px 2px 0;color:var(--ink-2);}
+.mdl-sec .t{font-size:14px;font-weight:650;letter-spacing:-.01em;color:var(--brand-ink);}
+.mdl-sec .hint{flex:1;min-width:200px;}
+
+/* ---------- 来源横幅：四个来源一眼可辨（左边框色 + 底色，全部取自 tokens） ---------- */
+.mdl-src{border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:var(--r-md);
+  padding:11px 13px;background:var(--surface-3);}
+.mdl-src .section-title{font-size:14px;}
+.mdl-src.user{border-left-color:var(--brand);background:var(--info-bg);}
+.mdl-src.system{border-left-color:var(--ok);background:var(--ok-bg);}
+.mdl-src.local{border-left-color:var(--warn);background:var(--warn-bg);}
+.mdl-src.none{border-left-color:var(--danger);background:var(--danger-bg);}
+
+/* ---------- 表单栅格（宽字段整行，窄字段并排；窄屏折成一栏） ---------- */
+.mdl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px;}
+.mdl-grid .full{grid-column:1/-1;}
+.mdl-grid label.field textarea{min-height:94px;}
+.mdl-grid label.field .hint{font-weight:400;}
+
+/* ---------- 操作行（与上方字段用一条发丝线隔开） ---------- */
+.mdl-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:14px;
+  padding-top:14px;border-top:1px solid var(--line);}
+.mdl-actions.plain{margin-top:9px;padding-top:0;border-top:none;}
+
+/* ---------- 费用提示：真实调用必须写在按钮旁边 ---------- */
+.mdl-fee{display:flex;align-items:flex-start;gap:7px;margin-top:9px;font-size:11.5px;
+  line-height:1.6;color:var(--warn-ink);}
+.mdl-fee svg{flex-shrink:0;margin-top:2px;}
+
+/* ---------- 结果块（测试连通性 / 拉取可用模型） ---------- */
+.mdl-res{margin-top:12px;padding:11px 13px;border:1px solid var(--line-2);
+  border-radius:var(--r-md);background:var(--surface-3);}
+.mdl-res.ok{border-color:rgba(46,211,160,.45);background:var(--ok-bg);}
+.mdl-res.bad{border-color:rgba(255,110,118,.4);background:var(--danger-bg);}
+.mdl-res .h{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--ink);}
+.mdl-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
+
+/* ---------- 签发结果：完整密钥只出现一次，视觉上要抢眼、可整体选中 ---------- */
+.mdl-keybox{margin:12px 0;padding:12px 14px;border:1px dashed rgba(255,153,0,.55);
+  border-radius:var(--r-lg);background:var(--warn-bg);}
+.mdl-keybox .h{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--warn-ink);}
+.mdl-keyval{margin-top:9px;padding:9px 11px;border:1px solid var(--line-2);border-radius:var(--r-sm);
+  background:var(--surface);font-family:var(--mono);font-size:12.5px;line-height:1.6;color:var(--ink);
+  word-break:break-all;user-select:all;}
+
+/* ---------- 签发入口（label + 按钮同行，label 吃剩余宽度） ---------- */
+.mdl-issue{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:12px 0 4px;}
+.mdl-issue label.field{flex:1;min-width:240px;}
+.mdl-issue .btn{flex-shrink:0;}
+
+/* ---------- 已吊销的行：整体降权但仍可读（审计需要看得见历史） ---------- */
+.mdl-rev td{color:var(--faint);}
+
+/* ---------- 只读态（allow_user_config=false）：禁用的输入控件必须看得出来不能填 ---------- */
+.mdl-grid input:disabled,.mdl-grid select:disabled,.mdl-grid textarea:disabled,
+.mdl-issue input:disabled{background:var(--surface-2);color:var(--faint);cursor:not-allowed;}
+
+/* ---------- 不可用空态里的能力清单 ---------- */
+.mdl-can{margin:8px 0 0;padding-left:20px;}
+.mdl-can li{font-size:12px;line-height:1.85;color:var(--ink-3);}
+
+/* ---------- 窄屏折行（桌面为主，仅防灾） ---------- */
+@media (max-width:1100px){
+  .mdl-grid{grid-template-columns:1fr;}
+  .mdl-issue label.field{min-width:0;}
+}

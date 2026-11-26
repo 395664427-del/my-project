@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/047/tiered-context.schema.json",
+  "title": "FiveTierLongVideoContext",
+  "type": "object",
+  "required": [
+    "investigation_id",
+    "video_id",
+    "timebase_version",
+    "l1_ledger_ref",
+    "l2_spine",
+    "l3_dossier_view",
+    "l4_eviction_summary"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "investigation_id": { "type": "string", "pattern": "^inv_" },
+    "video_id": { "type": "string", "minLength": 1 },
+    "timebase_version": { "type": "string", "minLength": 8 },
+    "l1_ledger_ref": {
+      "type": "object",
+      "required": ["ledger_fingerprint", "build_status", "chunks_completed", "chunks_total", "stitch_status"],
+      "additionalProperties": false,
+      "properties": {
+        "ledger_fingerprint": { "type": "string", "minLength": 8 },
+        "build_status": { "type": "string", "enum": ["ready", "partial", "building", "missing", "failed"] },
+        "chunks_completed": { "type": "integer", "minimum": 0 },
+        "chunks_total": { "type": "integer", "minimum": 0 },
+        "stitch_status": { "type": "string", "enum": ["complete", "partial", "not_run", "uncertain"] }
+      }
+    },
+    "l2_spine": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "required": ["spine_node_id", "node_kind", "t_start_s", "t_end_s", "metrics", "censored_counts", "quality_flags"],
+        "additionalProperties": false,
+        "properties": {
+          "spine_node_id": { "type": "string", "minLength": 1 },
+          "node_kind": { "type": "string", "enum": ["time_bucket", "activity_wave", "chunk_summary"] },
+          "t_start_s": { "type": "number", "minimum": 0 },
+          "t_end_s": { "type": "number", "minimum": 0 },
+          "metrics": { "type": "object" },
+          "censored_counts": {
+            "type": "object",
+            "required": ["left_censored", "right_censored"],
+            "additionalProperties": false,
+            "properties": {
+              "left_censored": { "type": "integer", "minimum": 0 },
+              "right_censored": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "quality_flags": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "l3_dossier_view": { "type": "object" },
+    "l4_eviction_summary": {
+      "type": "object",
+      "required": ["active_window_images", "evicted_history_images", "retained_pointer_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "active_window_images": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "evicted_history_images": { "type": "integer", "minimum": 0 },
+        "retained_pointer_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

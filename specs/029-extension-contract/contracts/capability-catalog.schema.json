@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/capability-catalog.schema.json",
+  "title": "CapabilityCatalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["deployment", "generated_at", "items", "coverage"],
+  "properties": {
+    "deployment": {"enum": ["central", "edge"]},
+    "generated_at": {"type": "string"},
+    "items": {"type": "array", "items": {"$ref": "#/$defs/entry"}},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "measured", "unknown", "unknown_reasons"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "measured": {"type": "integer", "minimum": 0},
+        "unknown": {"type": "integer", "minimum": 0},
+        "unknown_reasons": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "localized": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zh", "en"],
+      "properties": {
+        "zh": {"type": "string", "minLength": 1},
+        "en": {"type": "string", "minLength": 1}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "unit", "estimate", "currency"],
+      "properties": {
+        "kind": {"enum": ["compute", "token", "request", "license", "zero"]},
+        "unit": {"type": "string", "minLength": 1},
+        "estimate": {"type": "number", "minimum": 0},
+        "currency": {"type": "string", "minLength": 3}
+      }
+    },
+    "latency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["p50_ms", "p95_ms"],
+      "properties": {
+        "p50_ms": {"type": "number", "minimum": 0},
+        "p95_ms": {"type": "number", "minimum": 0}
+      }
+    },
+    "quality": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "benchmark", "metric", "value", "sample_size", "version"],
+          "properties": {
+            "status": {"const": "measured"},
+            "benchmark": {"type": "string", "minLength": 1},
+            "metric": {"type": "string", "minLength": 1},
+            "value": {"type": "number"},
+            "sample_size": {"type": "integer", "minimum": 1},
+            "version": {"type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {"status": {"const": "unknown"}}
+        }
+      ]
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_resolution": {"type": "string"},
+        "min_object_px": {"type": "number", "minimum": 0},
+        "night": {"enum": ["supported", "degraded", "unsupported", "unknown"]},
+        "occlusion": {"enum": ["supported", "degraded", "unsupported", "unknown"]},
+        "notes": {"$ref": "#/$defs/localized"}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability_id", "display_name", "kind", "modalities", "tasks", "deployment", "cost", "latency", "quality", "constraints", "fallback", "license", "version", "health"],
+      "properties": {
+        "capability_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"},
+        "display_name": {"$ref": "#/$defs/localized"},
+        "kind": {"enum": ["llm", "vlm", "embedding", "detector", "tracker", "cv", "retrieval", "ocr", "asr", "sensor", "action", "agent"]},
+        "modalities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input", "output"],
+          "properties": {
+            "input": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            "output": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+          }
+        },
+        "tasks": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "deployment": {"type": "array", "items": {"enum": ["central", "edge"]}, "minItems": 1},
+        "cost": {"$ref": "#/$defs/cost"},
+        "latency": {"$ref": "#/$defs/latency"},
+        "quality": {"$ref": "#/$defs/quality"},
+        "constraints": {"$ref": "#/$defs/constraints"},
+        "fallback": {"type": "array", "items": {"type": "string"}},
+        "license": {"type": "string"},
+        "version": {"type": "string", "minLength": 1},
+        "health": {"enum": ["ready", "degraded", "unavailable", "unknown"]},
+        "unknown_reason": {"enum": ["no_weights", "no_baseline", "gateway_unavailable", "not_evaluated"]},
+        "applicable": {"type": "boolean"},
+        "unavailable_reason": {"$ref": "#/$defs/localized"},
+        "alternatives": {"type": "array", "items": {"type": "string"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"quality": {"properties": {"status": {"const": "unknown"}}}, "required": ["quality"]}},
+          "then": {"required": ["unknown_reason"]}
+        },
+        {
+          "if": {"properties": {"quality": {"properties": {"status": {"const": "measured"}}}, "required": ["quality"]}},
+          "then": {"not": {"required": ["unknown_reason"]}}
+        },
+        {
+          "if": {"properties": {"applicable": {"const": false}}, "required": ["applicable"]},
+          "then": {"required": ["unavailable_reason", "alternatives"]}
+        }
+      ]
+    }
+  }
+}

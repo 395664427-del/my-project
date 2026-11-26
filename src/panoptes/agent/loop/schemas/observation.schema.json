@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/schemas/observation.schema.json",
+  "title": "InvestigationObservation",
+  "description": "一次原语执行产生的证据记录（唯一外部 I/O 的产物）。只增不改：无 updated_at / revision 字段（FR-031）。每个返回体都必须携带剩余预算与覆盖增量（FR-014）；工具失败必须落成 degraded + 覆盖的 failed 分区，不得记为“未检出”（FR-043）。An append-only evidence record produced by exactly one primitive execution (FR-030/031/014/043).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "observation_id",
+    "investigation_id",
+    "op",
+    "tool",
+    "span",
+    "frames",
+    "source",
+    "payload",
+    "cost",
+    "budget_left",
+    "coverage_delta",
+    "purpose",
+    "degraded",
+    "ts"
+  ],
+  "properties": {
+    "observation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^obs_[A-Za-z0-9_-]+$",
+      "description": "观测标识；一旦签发不可变，重复执行必须新建 id"
+    },
+    "investigation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^inv_[A-Za-z0-9_-]+$",
+      "description": "所属勘查（租户 + 用户隔离的键之一）"
+    },
+    "op": {
+      "$ref": "#/$defs/op"
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "实际调用的实现名（如 zoom / dense_frames / scan / measure / read_frame_text / catalog），与 op 多对一；审计时必须能看到“哪个实现出的证据”"
+    },
+    "span": {
+      "$ref": "#/$defs/span"
+    },
+    "frames": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "count"],
+      "description": "帧号区间与帧数（内部记帧号，FR-058）。count 是实际送出的帧数，不是理论值",
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 },
+        "fps": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 60,
+          "description": "实际送出帧率；精看按“时长 × 帧率”表达成本（FR-020）。非均匀抽样时为 null"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": {
+        "kind": {
+          "enum": ["vision", "sensor", "measure", "ocr", "speech", "catalog", "retrieval", "artifact"],
+          "description": "证据来源类别；与 observations.source_type 的映射见 data-model.md §3.5"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "来源内的稳定引用（模型调用 id / 分段 id / 产物键）"
+        },
+        "model": {
+          "type": "string",
+          "description": "产生证据的模型标识（无模型参与时省略）"
+        },
+        "profile": {
+          "type": "string",
+          "description": "模型档案标识（沿用既有模型档案管理，型号不写进本规格）"
+        }
+      }
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "quotes", "fields"],
+      "description": "证据载荷摘要。summary 是模型原话（单语，lang 标记）；fields 只放结构化数值（count / gap_px / validity / dwell_s 等），不放进自然语言",
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/text_lang"
+        },
+        "quotes": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/text_lang" },
+          "description": "支撑该观测的关键原话（宪法 I 的“模型原话”落点）"
+        },
+        "fields": {
+          "type": "object",
+          "description": "结构化数值与标记；键名稳定、值可为 number/bool/string，禁止嵌套大对象",
+          "additionalProperties": {
+            "type": ["number", "boolean", "string", "null"]
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "候选检索专用（FR-018）：候选窗口必须带分数与理由，不得只返回帧",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "score", "reason_zh", "reason_en"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "score": { "type": "number", "minimum": 0, "maximum": 1 },
+              "reason_zh": { "type": "string", "minLength": 1 },
+              "reason_en": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens", "wall_ms", "cpu_s", "frames"],
+      "description": "本次执行的四维成本（FR-044 维度）。预算对账（I3）逐维求和必须等于 state.budget.used",
+      "properties": {
+        "tokens": { "type": "integer", "minimum": 0 },
+        "wall_ms": { "type": "number", "minimum": 0 },
+        "cpu_s": { "type": "number", "minimum": 0 },
+        "frames": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "budget_left": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens", "wall_s", "cpu_s", "frames"],
+      "description": "执行后的剩余预算快照（FR-014：每个原语返回都必须携带剩余预算，模型据此规划）",
+      "properties": {
+        "tokens": { "type": "integer" },
+        "wall_s": { "type": "number" },
+        "cpu_s": { "type": "number" },
+        "frames": { "type": "integer" }
+      }
+    },
+    "coverage_delta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspected", "indexed", "failed"],
+      "description": "本次执行造成的覆盖增量（FR-014/038）。由 merge 记账，不在观测里做合并",
+      "properties": {
+        "inspected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "precision"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "precision": { "enum": ["coarse", "fine", "frame"] },
+              "fps": { "type": ["number", "null"], "minimum": 0, "maximum": 60 }
+            }
+          }
+        },
+        "indexed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "source"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "source": { "enum": ["catalog", "subtitles", "segments", "retrieval", "speech"] }
+            }
+          }
+        },
+        "measured": {
+          "type": "array",
+          "description": "已测量：有有效测量值（数值 + 方法 + 有效性）",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "metric", "method", "validity"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "metric": { "type": "string", "minLength": 1 },
+              "method": { "type": "string", "minLength": 1 },
+              "validity": { "enum": ["valid", "invalid", "unknown"] }
+            }
+          }
+        },
+        "sampled": {
+          "type": "array",
+          "description": "抽样：看了少量帧，必须带密度；不得当作已细看",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "density"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "density": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["count", "fps"],
+                "properties": {
+                  "count": { "type": "integer", "minimum": 1 },
+                  "fps": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["t_start", "t_end", "reason_code"],
+            "properties": {
+              "t_start": { "type": "number", "minimum": 0 },
+              "t_end": { "type": "number", "minimum": 0 },
+              "reason_code": { "$ref": "#/$defs/reason_code" }
+            }
+          }
+        }
+      }
+    },
+    "purpose": {
+      "enum": ["explore", "verify", "fill_gap"],
+      "description": "本次执行的目（FR-025：回看必须记录复核/补看）。verify 是唯一允许重看同一 (span, op) 的目（FR-013）"
+    },
+    "degraded": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["reason_code", "message_zh", "message_en"],
+      "description": "诚实降级：非 null 表示本次取证失败或能力缺失，必须同时在该 coverage_delta.failed 里落段（FR-043）。null 表示正常返回。注意：degraded 不等于“未检出”",
+      "properties": {
+        "reason_code": { "$ref": "#/$defs/reason_code" },
+        "message_zh": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "message_en": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "ts": {
+      "type": "string",
+      "minLength": 1,
+      "description": "产生时间（ISO-8601 UTC，Z 结尾）"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "degraded": { "type": "object" } },
+        "required": ["degraded"]
+      },
+      "then": {
+        "properties": {
+          "coverage_delta": {
+            "required": ["failed"],
+            "properties": { "failed": { "minItems": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "op": { "const": "review" } },
+        "required": ["op"]
+      },
+      "then": {
+        "description": "复核只读既有证据，不接触视频，故不得改变覆盖（FR-052 独立上下文）",
+        "properties": {
+          "coverage_delta": {
+            "properties": {
+              "inspected": { "maxItems": 0 },
+              "indexed": { "maxItems": 0 },
+              "failed": { "maxItems": 0 }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "op": {
+      "enum": [
+        "catalog",
+        "skim",
+        "scan",
+        "focus",
+        "track",
+        "measure",
+        "read_text",
+        "search_speech",
+        "revisit",
+        "ascend",
+        "review",
+        "answer"
+      ],
+      "description": "12 个原语（FR-016）：全片目录 / 候选检索 / 全片粗看 / 精看 / 实体跟踪 / 测量 / 读字 / 语音检索 / 回看 / 回粗 / 复核 / 作答"
+    },
+    "reason_code": {
+      "enum": [
+        "timeout",
+        "unavailable",
+        "model_error",
+        "tool_denied",
+        "too_large",
+        "budget_exhausted",
+        "index_stale"
+      ],
+      "description": "取证失败的封闭原因集（FR-043）。用户可见文案由 i18n 键 coverage.failed.<code> 生成，保证中英双全（FR-064）"
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t_start", "t_end"],
+      "description": "秒区间（半开），必须 t_start < t_end 且落在 scope 内",
+      "properties": {
+        "t_start": { "type": "number", "minimum": 0 },
+        "t_end": { "type": "number", "minimum": 0 }
+      }
+    },
+    "text_lang": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lang"],
+      "description": "单语原话 + 语言标记。模型产出文本可以只有一种语言（引文不翻译）；平台生成的文案才强制双语",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "lang": { "enum": ["zh", "en"] }
+      }
+    }
+  }
+}

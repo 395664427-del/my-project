@@ -1,0 +1,38 @@
+{
+ "case": "film",
+ "out": "/Users/jameswang/Desktop/AIVideoPlatform/docs/upgrade-v2/evidence/acceptance/T-20261110-03/trace-film.json",
+ "duration_ms": 95865.6,
+ "status": "answered",
+ "ladder": "A2",
+ "routing": {
+  "schema_version": "routing@1",
+  "requested": "auto",
+  "policy": "auto",
+  "level": "A2",
+  "executed": "agent_loop",
+  "reason_code": "agent_loop",
+  "reason": {
+   "zh": "有视频：默认进入同一条 Video Agent Loop（粗看→定位→精看），不按题型切换引擎。",
+   "en": "Video attached: the same Video Agent Loop runs (coarse → locate → fine) instead of switching engines by question type."
+  },
+  "signals": {
+   "intent": "analyze",
+   "question_type": "T8",
+   "video_count": 1,
+   "has_index": false,
+   "prompt_requests_depth": false,
+   "vision_available": true
+  }
+ },
+ "checks": {
+  "agent_loop": true,
+  "has_motion_map": true,
+  "has_coarse_scan": true,
+  "has_locate_or_fine": true,
+  "lists_unseen": true,
+  "no_traffic_report": true,
+  "not_identity": true
+ },
+ "result": "passed",
+ "answer_head": "粗看 + 细看已做（1 次零 token 运动曲线 + 全片 16 帧扫描 + 13 次窗口精看/OCR），下面是画面能支持的内容。\n\n一、这是什么片子\n左上/右上水印为「老电影频道 / bilibili」，554s 处有字幕条「本片由《老电影频道》独家高清彩色修复，欢迎收看」，所以这是一段老电影的修复版片段，不是监控或现场拍摄。全片没有对白字幕；唯一像字幕的一行出现在 270s 附近（读作「眉鴻張------秀 戴 妹」，OCR 可能不准，应是片头/片中的字幕条，含义无法确认）。因此我不写任何台词，只描述看到的动作。\n\n二、主要人物（共 3 个可辨识人物，另有 1 个远处背景人影）\n- 女性主角：深色长袖连身裙/旗袍、短发或盘发，全片出现最多。36–42s 提编织篮（篮里是干草状植物）走过草地，旁有残破砖墙；238s 站木栏杆后；318–324s 在室内深色书桌前，捧着浅色书本/纸张，桌上有盆栽、白色小摆件；396–402s 在斑驳墙边端着深色编织筐；476–482s 在草丛里弯腰捡起一个白色不规则团块，随后捧在手里低头看；554–560s 面部特写，眉头微蹙、表情严肃克制。\n- 男性主角：深色中式立领对襟上衣、长裤，年纪较大（228s 侧脸可见胡须）。118–124s 在室内木格窗前，伸手去扶/拉左侧带条纹靠背的椅子；158s 前后独立站在破土墙前；196–202s 前倾、张嘴像在说话或呼喊；358s 弯腰在废墟里搬动砖块；276s 前后坐在石阶上。\n- 男性配角：深色外套 + 帽子，戏份少。76–82s 沿白墙旁土路快走，低头双手摆弄一个浅色小物件；78s 侧身进门。\n- 背景人影：276–282s 远处废墟前有一个穿迷彩状衣物的人影，被植物遮挡，看不清动作，无法确认是否为同一批角色。\n\n三、能看出的关系（只说到证据为止）\n- 0–1.8s 三人一起沿土路走向远处，背"
+}

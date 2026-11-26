@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://panoptes.local/specs/016-video-agent-superpod/contracts/conflict-record.schema.json",
+  "title": "ConflictRecord（冲突记录）",
+  "description": "两条结论在同一轴上不一致时必须保留双方（FR-022）。合并平均或静默择一视为违规；未消解时相关 Claim 最高只能是 suspected。",
+  "type": "object",
+  "required": ["schema_version", "conflict_id", "run_id", "a_result_id", "b_result_id", "axis", "resolution", "review_status", "notes_zh", "notes_en", "created_at"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "conflict_id": { "type": "string", "minLength": 3 },
+    "run_id": { "type": "string", "pattern": "^spr_" },
+    "a_result_id": { "type": "string", "minLength": 3 },
+    "b_result_id": { "type": "string", "minLength": 3 },
+    "node_a_id": { "type": ["string", "null"] },
+    "node_b_id": { "type": ["string", "null"] },
+    "axis": { "enum": ["time", "entity", "verdict", "measurement"] },
+    "resolution": { "enum": ["unresolved", "measurement_wins", "human_review", "dropped"] },
+    "review_status": { "enum": ["not_required", "pending", "approved", "rejected"] },
+    "scope": {
+      "type": ["object", "null"],
+      "properties": {
+        "t0": { "type": "number", "minimum": 0 },
+        "t1": { "type": "number", "minimum": 0 },
+        "tile_id": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "a_summary_zh": { "type": ["string", "null"] },
+    "b_summary_zh": { "type": ["string", "null"] },
+    "notes_zh": { "type": "string", "minLength": 1 },
+    "notes_en": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "resolution": { "const": "unresolved" } }, "required": ["resolution"] },
+      "then": { "properties": { "review_status": { "enum": ["pending", "approved", "rejected"] } } }
+    },
+    {
+      "if": { "properties": { "resolution": { "const": "measurement_wins" } }, "required": ["resolution"] },
+      "then": {
+        "anyOf": [
+          { "properties": { "axis": { "const": "measurement" } } },
+          { "properties": { "axis": { "const": "time" } } }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+import { chromium } from 'playwright-core';
+const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--use-angle=metal','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1600,height:1000}});
+const errs=[];page.on('console',m=>{if(m.text().includes('GLB')||m.text().includes('error'))errs.push(m.text().slice(0,150));});page.on('pageerror',e=>errs.push('E '+e.message));
+await page.goto('http://127.0.0.1:8899/paris/dev-glb-city.html',{waitUntil:'load',timeout:30000});
+await page.waitForTimeout(9000);
+console.log('HUD',await page.evaluate(()=>document.getElementById('hud')?.textContent));
+console.log('ERRS',errs.slice(0,4));
+await page.screenshot({path:'/tmp/glb_final_current.png',timeout:12000}).catch(e=>console.log('SHOT',String(e).slice(0,60)));
+await browser.close();
