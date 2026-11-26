@@ -3,7 +3,7 @@
 **状态**: 实现中
 **分支**: `062-large-upload-16-sources`
 **宪法版本**: v1.6.0
-**迁移槽**: V38（`upload_sessions` + 配额默认上调）
+**迁移槽**: V38（`upload_sessions` + 配额默认上调）+ V39（`videos/storage_objects.size_bytes` INTEGER→BIGINT，4GB 实跑修复）
 **上游**: 055（多路 ≤8 与 MAX_CHILDREN 语义）、056（任意容器受理/归一化/每用户配额）、061（多源工具作用域）
 
 ## 1. 背景与问题（2026-11-26 实测审计）

@@ -1467,6 +1467,17 @@ def apply(db: "Database") -> dict:
         _record(db, 38, "chunked upload sessions (062) + storage quota default 20->100GiB (backfill only rows at legacy default)")
         applied.append(38)
 
+    if _needs(db, 39):
+        # 062 4GB 实跑修复：videos/storage_objects.size_bytes 是 PG INTEGER（32 位），
+        # >2GiB 文件入库 NumericValueOutOfRange（与 056 T028 配额列同类）。加宽为 BIGINT。
+        # SQLite INTEGER 亲和即 64 位，无需改列（新库 DDL 文本保持历史原样）。
+        if db.dialect == "postgresql":
+            for table in ("videos", "storage_objects"):
+                with db.tx() as cur:
+                    cur.execute(f"ALTER TABLE {table} ALTER COLUMN size_bytes TYPE BIGINT")
+        _record(db, 39, "widen videos/storage_objects.size_bytes to BIGINT for >2GiB uploads (062 4GB live-run fix)")
+        applied.append(39)
+
     return {
         "from": started or 1,
         "to": _version(db),

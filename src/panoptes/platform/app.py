@@ -2046,7 +2046,7 @@ def create_app(settings: PlatformSettings | None = None) -> FastAPI:
                 detail_en="Only GeoTIFF/TIFF/PNG/JPEG/WebP/BMP rasters are accepted",
             )
         pol_now = modelconfig.policy(db, settings)
-        limit_mb = int(pol_now.get("max_upload_mb", 512))
+        limit_mb = int(pol_now.get("max_upload_mb", 4096))
 
         tmp_dir = settings.var_dir / "tmp"
         tmp_dir.mkdir(parents=True, exist_ok=True)

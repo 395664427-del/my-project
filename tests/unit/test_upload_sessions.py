@@ -120,3 +120,19 @@ def test_retention_purge_dry_run_and_orphans(tmp_path):
     assert res["upload_sessions_expired"] == 1 and res["removed_chunk_dirs"] == 2
     assert not cdir.exists() and not orphan.exists()
     assert repo.get_upload_session(db, tenant_id=t, user_id=u, upload_id=sess["id"])["status"] == "expired"
+
+
+def test_v39_size_bytes_beyond_int32(tmp_path):
+    """062 4GB 实跑修复：>2GiB 的 size_bytes 双方言可入库（PG 走 V39 BIGINT）。"""
+    db = _db(tmp_path)
+    assert migrations._version(db) >= 39  # noqa: SLF001
+    t, u = _tenant_user(db)
+    big = 5 * 1024**3
+    v = repo.create_video(db, tenant_id=t, user_id=u, name="big.mkv",
+                          rel_path="uploads/big.mkv", size_bytes=big,
+                          probe={"duration_s": 96.0})
+    assert v["size_bytes"] == big
+    repo.upsert_storage_object(db, tenant_id=t, user_id=u, kind="original_video",
+                               object_key="k/big", size_bytes=big, sha256="x" * 64,
+                               content_type="video/x-matroska", video_id=v["id"])
+    assert repo.storage_usage_bytes(db, user_id=u) == big

@@ -37,3 +37,8 @@ uploading --DELETE--> aborted（分片目录删除）
 uploading --updated_at 超 24h--> expired（init 惰性/GC 清扫，分片目录删除）
 completed/aborted/expired 为终态；终态会话的 chunk/complete 一律 404/409 同形处理
 ```
+## V39（4GB 实跑修复）
+
+`videos.size_bytes` / `storage_objects.size_bytes`：PG INTEGER→BIGINT
+（4GB 文件 complete 时 NumericValueOutOfRange，与 056 T028 配额列同类）。
+SQLite INTEGER 亲和即 64 位，无需改列。单测：`test_v39_size_bytes_beyond_int32`。

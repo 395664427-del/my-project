@@ -137,4 +137,4 @@ def test_v31_declares_both_dialects_and_registry_allocation() -> None:
     registry = (Path(__file__).resolve().parents[2] / "specs/_registry/README.md").read_text(encoding="utf-8")
     assert "| **31** |" in registry
     assert "agent_trace_heads" in registry
-    assert "下一个可用号：**V39**" in registry  # 062 占用 V38 后顺延
+    assert "下一个可用号：**V40**" in registry  # 062 占用 V38/V39 后顺延
